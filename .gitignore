@@ -1,0 +1,19 @@
+**/.tmps
+**/.tmp
+**/.DS_Store
+.idea/
+.vscode/
+.playwright-mcp/
+node_modules/
+# 原始需求附件：体积大、仅本地保留
+99-source-doc/
+# 本地 token / 密钥，不入库
+**/*.local.json
+**/.env
+**/.env.*
+!**/.env.example
+**/*.secret
+**/*.token
+# 本地个性化 skill
+.kiro/skills/cus-*
+.kiro/settings/

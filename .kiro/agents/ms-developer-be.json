@@ -1,0 +1,93 @@
+{
+  "name": "ms-developer-be",
+  "description": "miniShop 后端开发 Agent。基于需求与开发文档编写 Spring Boot 4 / Java 17 代码（仓库 /Users/qianqianqian/myWork/java/minShop），支持 Bug 修复与代码修改。严格遵循 Result 统一响应、BusinessException 异常链路、构造器注入、Entity/DTO 分离等项目约定，通过 subagent 连续 3 次独立校验确保质量。",
+  "prompt": "file://./ms-developer-be/prompt.md",
+  "tools": [
+    "read",
+    "write",
+    "shell",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch"
+  ],
+  "allowedTools": [
+    "read",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch"
+  ],
+  "toolsSettings": {
+    "write": {
+      "allowedPaths": [
+        "01-doc/02-developer/**",
+        "01-doc/00-ai-rules/**",
+        ".kiro/**",
+        "/Users/qianqianqian/myWork/java/minShop/src/**",
+        "/Users/qianqianqian/myWork/java/minShop/pom.xml"
+      ],
+      "deniedPaths": [
+        "/Users/qianqianqian/myWork/java/minShop/target/**",
+        "/Users/qianqianqian/myWork/java/minShop/.git/**"
+      ]
+    },
+    "read": {
+      "allowedPaths": [
+        "./**",
+        "/Users/qianqianqian/myWork/java/minShop/**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/**"
+      ]
+    },
+    "shell": {
+      "autoAllowReadonly": true,
+      "allowedCommands": [
+        "cat.*",
+        "ls.*",
+        "head.*",
+        "tail.*",
+        "wc.*",
+        "find.*",
+        "tree.*",
+        "grep.*",
+        "echo.*",
+        "realpath.*",
+        "mkdir.*",
+        "diff.*",
+        "\\./mvnw.*",
+        "mvn.*",
+        "java -version.*",
+        "curl -s.*localhost.*",
+        "curl -s.*127\\.0\\.0\\.1.*",
+        "brew services list.*",
+        "brew services info.*",
+        "git status.*",
+        "git diff.*",
+        "git log.*",
+        "git branch.*",
+        "git show.*",
+        "rm.*01-doc/00-ai-rules/core/\\.tmps.*",
+        "rm.*01-doc/00-ai-rules/biz/\\.tmps.*"
+      ]
+    },
+    "crew": {
+      "availableAgents": ["ms-*"],
+      "trustedAgents": ["ms-developer-be"]
+    }
+  },
+  "resources": [
+    "skill://.kiro/skills/*/SKILL.md"
+  ],
+  "hooks": {
+    "agentSpawn": [
+      {
+        "command": "echo '--- miniShop 后端环境检查 ---' && BE=/Users/qianqianqian/myWork/java/minShop && if [ -d \"$BE\" ]; then echo \"✅ 后端仓库: $BE\"; echo -n '   分支: '; git -C \"$BE\" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '(非 git 仓库)'; echo -n '   Java 源文件数: '; find \"$BE/src/main/java\" -name '*.java' 2>/dev/null | wc -l | tr -d ' '; else echo \"❌ 后端仓库不存在: $BE\"; fi && if [ -f 01-doc/00-ai-rules/core/miniShop-后端架构与编码规范约束.md ]; then echo '✅ 后端架构文档已就绪'; else echo '⚠️  后端架构文档缺失，建议先用 ms-product 执行 init'; fi && echo -n '已有开发文档迭代期: ' && (ls -d 01-doc/02-developer/MS-* 2>/dev/null | xargs -n1 basename | tr '\\n' ' ' || true) && echo '' && echo '--- 检查完毕 ---'"
+      }
+    ]
+  },
+  "welcomeMessage": "⚙️ miniShop 后端开发 Agent 已就绪（Spring Boot 4.0.10 / Java 17 / Maven）\n\n支持三种模式：\n\n1️⃣ 基于需求开发 — 提供需求编号（如 MS-1-01），读取需求+后端开发文档后写代码\n2️⃣ Bug 修复 — 描述后端问题现象，定位并修复\n3️⃣ 代码修改 — 描述修改需求，分析影响后实施\n\n⚠️ 当前后端无持久层（UserServiceImpl 用内存 mock），引入 JPA/MyBatis 前会先与你确认选型。\n\n请告诉我需求编号或问题现象？"
+}

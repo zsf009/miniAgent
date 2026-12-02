@@ -1,0 +1,234 @@
+---
+name: ms-coding-standards
+description: miniShop 项目前后端编码约定速查。当需要确认分层职责、统一响应结构、异常处理、依赖注入方式、组件与请求层写法，或执行代码规范校验时激活。后端约定提取自 minShop 现有代码，前端约定为首个需求落地时的基线。
+---
+
+## 一、后端：Spring Boot 4.0.10 / Java 17 / Maven
+
+代码根：`/Users/qianqianqian/myWork/java/minShop`，包根：`com.example.demo`
+
+> ⚠️ 包名是 `com.example.demo`，Maven artifactId 是 `litttle`，与项目名 miniShop 不一致。这是脚手架遗留，**不要擅自重命名包**，需要改名时先问用户。
+
+### 分层与包结构（已落地，必须沿用）
+
+```
+com.example.demo
+├── DemoApplication.java          # 启动类
+├── controller/                   # 路由层：接收请求、调 Service、返回 Result
+├── service/                      # 业务接口（面向接口编程）
+│   └── impl/                     # 业务实现，@Service 标注在 impl 上
+├── model/
+│   ├── entity/                   # 数据库实体，不直接出接口
+│   ├── dto/                      # 对外数据传输对象
+│   └── converter/                # Entity ↔ DTO 转换，静态方法 + 私有构造
+└── common/                       # Result / BusinessException / GlobalExceptionHandler
+```
+
+持久层方案已定型为 **MySQL 8.4 + MyBatis 4.0.1 + Flyway**，见下方「二、持久层约定」。代码落地前该节即唯一依据，**不再就选型询问用户**。
+
+### 硬性约定
+
+| 约定 | 说明 |
+|------|------|
+| Controller 无业务逻辑 | 只做参数接收 + 调用 Service + `Result.success(...)` 包装 |
+| 依赖注入用构造器 | `private final XxxService x;` + 构造器赋值，禁止 `@Autowired` 字段注入 |
+| 统一响应 `Result<T>` | 只用静态工厂 `Result.success(data)` / `Result.error(code, msg)`，`Result` 构造器私有 |
+| 业务失败抛 `BusinessException` | Service 层抛出，`GlobalExceptionHandler` 统一转 `Result`；不在 Controller 里 try-catch |
+| 错误码语义 | `BusinessException(msg)` → 400；`BusinessException(404, msg)` → 资源不存在；系统异常 → 500 |
+| Entity 不出接口 | Service 返回 DTO，经 `XxxConverter.toDTO()` 转换，禁止在 Controller/Service 里散落转换代码 |
+| 路由规范 | `@RequestMapping("/api/<资源复数>")` + `@GetMapping`/`@PostMapping`/`@PutMapping`/`@DeleteMapping`，路径参数用 `@PathVariable` |
+| 日志 | `private static final Logger log = LoggerFactory.getLogger(Xxx.class);`，业务异常 `log.warn`，系统异常 `log.error` |
+| 无 Lombok | 当前未引入，手写 getter/setter 和构造器；要引入先问用户 |
+| 注释 | 中文 Javadoc，说清职责与边界，不写废话注释 |
+| 缩进 | `.java` 用 4 空格；`pom.xml` 保持 tab（与现有文件一致） |
+
+### 校验命令
+
+```bash
+cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q compile      # 编译
+cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q test         # 单测
+```
+
+### 新增一个接口的完整步骤
+
+1. `model/entity/Xxx.java` — 实体（如需）
+2. `model/dto/XxxDTO.java` — 对外结构
+3. `model/converter/XxxConverter.java` — 转换（静态方法 + 私有构造）
+4. `service/XxxService.java` — 接口，方法上用 Javadoc 写清异常语义
+5. `service/impl/XxxServiceImpl.java` — `@Service`，参数校验失败抛 `BusinessException`
+6. `controller/XxxController.java` — `@RestController` + `@RequestMapping("/api/xxxs")`，构造器注入
+7. `./mvnw -q compile` 验证编译通过
+
+---
+
+## 二、持久层约定（已定型：MySQL + MyBatis + Flyway）
+
+> 选型已确认，**不再询问用户**。本节即最终方案，落地后回填到 `core/miniShop-数据模型与存储架构.md`。
+
+### 已验证的环境（2026-12-02 实测）
+
+| 项 | 值 |
+|----|-----|
+| 数据库 | MySQL **8.4.11**（Oracle 官方 tar.gz，装在 `/usr/local/mysql`） |
+| 端口 / socket | `3306` / `/tmp/mysql.sock` |
+| 库名 | `minishop`，`utf8mb4` / `utf8mb4_0900_ai_ci` |
+| 账号 | `root`，**空密码**（本机开发库） |
+| 存储引擎 | InnoDB |
+| 启停 | 启：`/usr/local/mysql/bin/mysqld_safe --basedir=/usr/local/mysql --datadir=/usr/local/mysql/data &`<br>停：`/usr/local/mysql/bin/mysqladmin -u root shutdown` |
+
+### 依赖（已实测 `dependency:tree` 解析通过，无冲突）
+
+```xml
+<dependency>
+  <groupId>org.mybatis.spring.boot</groupId>
+  <artifactId>mybatis-spring-boot-starter</artifactId>
+  <version>4.0.1</version>
+</dependency>
+<dependency>
+  <groupId>com.mysql</groupId>
+  <artifactId>mysql-connector-j</artifactId>
+  <scope>runtime</scope>
+</dependency>
+<dependency>
+  <groupId>org.flywaydb</groupId>
+  <artifactId>flyway-core</artifactId>
+</dependency>
+<dependency>
+  <groupId>org.flywaydb</groupId>
+  <artifactId>flyway-mysql</artifactId>
+</dependency>
+```
+
+要点：
+
+- `mybatis-spring-boot-starter` **必须显式写 `4.0.1`**，不在 Boot BOM 中。**绝不能用 3.x**（只支持 Boot 3，会炸）
+- 其余三个**不写 `<version>`**，由 Boot 4.0.10 BOM 托管
+- 实测解析结果：starter 4.0.1 自动带 `spring-boot-starter-jdbc:4.0.10`、`mybatis:3.5.19`、`mybatis-spring:4.0.0`、`HikariCP:7.0.2`；`mysql-connector-j:26.10.0`；`flyway:11.14.1`
+- 改完 `pom.xml` 立刻 `./mvnw -q compile` 验证
+
+### 包结构（在现有分层上扩展，不动已有层）
+
+```
+com.example.demo
+├── mapper/XxxMapper.java              # @Mapper 接口，只声明方法
+└── （resources）mapper/XxxMapper.xml   # SQL 定义
+```
+
+`src/main/resources/mapper/*.xml`，并在 `application.properties` 配 `mybatis.mapper-locations=classpath:mapper/*.xml`。
+
+**不引入 JPA，不引入 MyBatis-Plus。**
+
+### 职责边界（不可破）
+
+- Mapper 只做数据存取，**不含业务逻辑**，不做 DTO 转换
+- Mapper 方法返回 Entity 或基本类型，**不返回 DTO**
+- Service 仍是唯一业务逻辑层，继续抛 `BusinessException`，负责 Entity→DTO 转换
+- Controller 继续只返回 `Result<T>`，**绝不返回 Entity**
+- **Controller 禁止直接注入 Mapper**，必须经 Service
+- 注入方式仍为构造器注入
+
+### SQL 规范
+
+- 参数一律 `#{}`，**禁止 `${}`**（SQL 注入）。确需动态表名/列名时必须白名单校验
+- 动态 SQL 用 `<if>` / `<where>` / `<foreach>`，不在 Java 里拼 SQL 字符串
+- `<foreach>` 的 IN 条件必须限制集合大小上限，防止超长 SQL
+- 列表查询必须分页（SQL `LIMIT #{offset}, #{size}`），**禁止无界查询直接返回接口**
+- 结果映射显式写 `<resultMap>` 或开启 `mybatis.configuration.map-underscore-to-camel-case=true`，二者选一并全局统一
+- 关联查询显式写 JOIN，不依赖嵌套 select（避免 N+1）
+
+### 事务
+
+- `@Transactional` 标注在 **Service 实现方法**上，不标在 Controller 或 Mapper 上
+- 只读查询加 `@Transactional(readOnly = true)`
+- 一个方法内多次写库必须在同一事务内
+- `BusinessException` 继承 `RuntimeException`，抛出会触发回滚，这是预期行为
+- **同类内部方法互调不走代理，事务不生效**；需要事务的方法必须由外部调用
+
+### Schema 管理（Flyway）
+
+- **禁止任何形式的自动建表**，表结构只由 Flyway 迁移脚本定义
+- 脚本放 `src/main/resources/db/migration/`
+- 命名 `V<序号>__<蛇形描述>.sql`，如 `V1__create_product_table.sql`
+- **已执行过的迁移文件绝不修改**，改动一律新增版本号
+- 建表语句必须显式 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`
+- 金额字段用 `DECIMAL(x,2)`，**禁止 `FLOAT`/`DOUBLE`**
+- 每表必须有主键；`created_at` / `updated_at` 用 `DATETIME`
+- SQL 评审稿同时放 `01-doc/02-developer/MS-N/sql/`，内容必须与 `db/migration/` 下实际脚本一致
+
+### 配置与凭据
+
+入库的 `src/main/resources/application.properties`：
+
+```properties
+spring.application.name=demo
+spring.datasource.url=jdbc:mysql://localhost:3306/minishop?useUnicode=true&characterEncoding=utf8mb4&serverTimezone=Asia/Shanghai
+spring.datasource.username=${DB_USER:root}
+spring.datasource.password=${DB_PASSWORD:}
+mybatis.mapper-locations=classpath:mapper/*.xml
+mybatis.configuration.map-underscore-to-camel-case=true
+spring.flyway.enabled=true
+spring.flyway.locations=classpath:db/migration
+```
+
+- 凭据只能用 `${VAR:默认}` 占位
+- 真实凭据放 `application-local.properties`（已在后端仓库 `.gitignore` 中忽略）
+- **任何情况下不把真实密码写进会入库的文件**，校验时必须检查
+
+### 测试策略（接 DB 的同一次改动必须处理）
+
+现有 `src/test/java/com/example/demo/DemoApplicationTests.java` 用 `@SpringBootTest`。**引入 DataSource 后，它会尝试连库；连不上就启动失败。**
+
+必须同时处理，二选一：
+
+- 改为 `@WebMvcTest` + `@MockitoBean`（不碰库，推荐给 Controller 层测试）
+- 或保留 `@SpringBootTest`，在 `src/test/resources/application.properties` 指向独立测试库 `minishop_test`，并让 Flyway 在测试前建表
+
+写完代码必须跑 `./mvnw -q test`，**不能只跑 `compile`**。
+
+---
+
+## 三、前端：Vite 8 / React 19 / TypeScript 6
+
+代码根：`/Users/qianqianqian/myWork/java/miniShop-web`
+
+### 现状（脚手架）
+
+- 入口 `src/main.tsx`，根组件 `src/App.tsx`，样式 `src/App.css` + `src/index.css`
+- `package.json` 的 `name` 仍是 `my-app`，`"type": "module"`
+- 依赖只有 `react` / `react-dom`；eslint 用 flat config（`eslint.config.js`）
+- **没有**路由、状态管理、请求层、UI 组件库、CSS 预处理器
+
+### 基线约定（首个需求落地时建立，建立后回填到 core 架构文档）
+
+| 约定 | 说明 |
+|------|------|
+| 目录结构 | `src/pages/<模块>/` 页面、`src/components/` 公共组件、`src/services/` 请求、`src/types/` 类型、`src/utils/` 工具、`src/hooks/` 自定义 hook |
+| 单文件单组件 | 一个 `.tsx` 只导出一个组件，子组件拆独立文件 |
+| 组件写法 | 函数组件 + hooks；React 19 下不用 `forwardRef`（ref 已可直接作为 prop）；不用 class 组件 |
+| 类型 | 开启 strict，禁止 `any`；接口响应类型定义在 `src/types/`，与后端 DTO 字段一一对应 |
+| 请求层 | 统一封装在 `src/services/`，集中解包后端 `Result<T>`：`code !== 200` 时抛错，调用方只拿 `data` |
+| 接口基地址 | 走 Vite `server.proxy` 把 `/api` 代理到后端，禁止在代码里硬编码 `http://localhost:8080` |
+| 命名 | 组件 `PascalCase`，hook `useXxx`，工具函数 `camelCase`，类型 `PascalCase` |
+| 样式 | 当前用普通 CSS 文件；引入 CSS Module / Tailwind / 组件库前必须先问用户 |
+| 金额 | 金额计算不用浮点直接运算，以「分」为整数单位计算，或引入 `big.js`（引入前问用户） |
+
+### 依赖引入规则（硬性）
+
+脚手架阶段每一个新依赖都会定下长期技术选型。**引入任何新 npm 依赖前必须向用户说明用途与候选方案并取得确认**，不得自行决定路由库、状态库、UI 库、请求库。
+
+### 校验命令
+
+```bash
+cd /Users/qianqianqian/myWork/java/miniShop-web && npx tsc -b --noEmit   # 类型检查
+cd /Users/qianqianqian/myWork/java/miniShop-web && npm run lint          # eslint
+cd /Users/qianqianqian/myWork/java/miniShop-web && npm run build         # 构建
+```
+
+---
+
+## 四、前后端契约
+
+- 后端所有接口返回 `{ code, message, data }`，前端在请求层统一解包
+- 后端 DTO 字段名即前端类型字段名，命名用 `camelCase`，两端保持一致
+- 路由前缀统一 `/api/`，资源名用复数（`/api/users`、`/api/orders`）
+- 新增或修改接口时，前后端开发文档中的「接口设计」章节必须同步更新，字段名、类型、是否必填、错误码逐项对齐

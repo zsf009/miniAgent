@@ -1,0 +1,94 @@
+{
+  "name": "ms-tester",
+  "description": "miniShop 测试 Agent。基于需求文档和前后端开发文档生成结构化测试用例文档，支持后端接口测试、Playwright E2E 自动化脚本，以及需求变更时的回归测试更新。通过 subagent 连续 3 次独立校验确保用例覆盖完整。",
+  "prompt": "file://./ms-tester/prompt.md",
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@latest", "--browser", "chrome", "--viewport-size", "1440,800"]
+    }
+  },
+  "tools": [
+    "read",
+    "write",
+    "shell",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch",
+    "@playwright"
+  ],
+  "allowedTools": [
+    "read",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch",
+    "@playwright"
+  ],
+  "toolsSettings": {
+    "write": {
+      "allowedPaths": [
+        "01-doc/03-test/**",
+        "01-doc/00-ai-rules/**",
+        "tests/**",
+        ".kiro/**"
+      ]
+    },
+    "read": {
+      "allowedPaths": [
+        "./**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/**",
+        "/Users/qianqianqian/myWork/java/minShop/**"
+      ]
+    },
+    "shell": {
+      "autoAllowReadonly": true,
+      "allowedCommands": [
+        "cat.*",
+        "ls.*",
+        "head.*",
+        "tail.*",
+        "wc.*",
+        "find.*",
+        "tree.*",
+        "grep.*",
+        "echo.*",
+        "realpath.*",
+        "mkdir.*",
+        "diff.*",
+        "node tests/.*",
+        "node -v.*",
+        "npx playwright.*",
+        "curl -s.*localhost.*",
+        "curl -s.*127\\.0\\.0\\.1.*",
+        "git status.*",
+        "git diff.*",
+        "git log.*",
+        "git branch.*",
+        "git show.*",
+        "rm.*01-doc/00-ai-rules/core/\\.tmps.*",
+        "rm.*tests/.*"
+      ]
+    },
+    "crew": {
+      "availableAgents": ["ms-*"],
+      "trustedAgents": ["ms-tester"]
+    }
+  },
+  "resources": [
+    "skill://.kiro/skills/*/SKILL.md"
+  ],
+  "hooks": {
+    "agentSpawn": [
+      {
+        "command": "echo '--- miniShop 测试环境检查 ---' && if [ -d 01-doc/01-requirements ]; then echo -n '✅ 需求文档迭代期: '; (ls -d 01-doc/01-requirements/MS-* 2>/dev/null | xargs -n1 basename | tr '\\n' ' ' || echo '(暂无)'); echo ''; else echo '⚠️  需求文档目录不存在'; fi && if [ -d 01-doc/02-developer ]; then echo -n '✅ 开发文档迭代期: '; (ls -d 01-doc/02-developer/MS-* 2>/dev/null | xargs -n1 basename | tr '\\n' ' ' || echo '(暂无)'); echo ''; else echo '⚠️  开发文档目录不存在'; fi && echo \"✅ tests/ 下脚本数: $(ls tests/*.mjs 2>/dev/null | wc -l | tr -d ' ')\" && probe() { c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 \"$2\" 2>/dev/null); if [ \"$c\" = \"000\" ] || [ -z \"$c\" ]; then echo \"⚠️  $1 未启动\"; else echo \"✅ $1 已启动 (HTTP $c)\"; fi; } && probe '后端服务 8080' http://localhost:8080/api/users && probe '前端服务 5173' http://localhost:5173 && echo '--- 检查完毕 ---'"
+      }
+    ]
+  },
+  "welcomeMessage": "🧪 miniShop 测试 Agent 已就绪\n\n支持四种模式：\n\n1️⃣ 生成测试用例 — 提供需求编号（如 MS-1-01），基于需求+前后端开发文档生成用例文档\n2️⃣ 接口测试 — 基于后端开发文档校验 /api 接口的响应结构与错误码\n3️⃣ E2E 自动化 — 基于用例文档生成并执行 Playwright 脚本到 tests/\n4️⃣ 回归测试 — 需求变更时更新用例与脚本\n\n⚠️ 执行接口/E2E 测试需要你先启动前后端服务。\n\n请告诉我需求编号？"
+}

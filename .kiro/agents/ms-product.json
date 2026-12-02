@@ -1,0 +1,88 @@
+{
+  "name": "ms-product",
+  "description": "miniShop 产品/需求设计 Agent。两大功能：1) init — 分析前后端代码生成架构、业务规则、数据模型等基础文档并交叉验证；2) 需求文档生成 — 基于基础文档产出纯业务视角、自包含的需求文档，并自动生成前后端开发文档骨架。通过 subagent 连续 3 次独立校验确保质量。",
+  "prompt": "file://./ms-product/prompt.md",
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@latest", "--browser", "chrome", "--viewport-size", "1440,800"]
+    }
+  },
+  "tools": [
+    "read",
+    "write",
+    "shell",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch",
+    "@playwright"
+  ],
+  "allowedTools": [
+    "read",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch",
+    "@playwright"
+  ],
+  "toolsSettings": {
+    "write": {
+      "allowedPaths": [
+        "01-doc/**",
+        "99-source-doc/**",
+        ".kiro/**"
+      ]
+    },
+    "read": {
+      "allowedPaths": [
+        "./**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/**",
+        "/Users/qianqianqian/myWork/java/minShop/**"
+      ]
+    },
+    "shell": {
+      "autoAllowReadonly": true,
+      "allowedCommands": [
+        "cat.*",
+        "ls.*",
+        "head.*",
+        "tail.*",
+        "wc.*",
+        "find.*",
+        "tree.*",
+        "grep.*",
+        "echo.*",
+        "realpath.*",
+        "mkdir.*",
+        "diff.*",
+        "git status.*",
+        "git diff.*",
+        "git log.*",
+        "git branch.*",
+        "git show.*",
+        "rm.*01-doc/00-ai-rules/core/\\.tmps.*",
+        "rm.*01-doc/00-ai-rules/biz/\\.tmps.*"
+      ]
+    },
+    "crew": {
+      "availableAgents": ["ms-*"],
+      "trustedAgents": ["ms-product"]
+    }
+  },
+  "resources": [
+    "skill://.kiro/skills/*/SKILL.md"
+  ],
+  "hooks": {
+    "agentSpawn": [
+      {
+        "command": "echo '--- miniShop 工作空间检查 ---' && R=01-doc/00-ai-rules/core && if [ -f \"$R/miniShop-后端架构与编码规范约束.md\" ] && [ -f \"$R/miniShop-前端架构与编码规范约束.md\" ]; then echo '✅ 架构文档已就绪'; else echo '⚠️  架构文档缺失，请先执行 init'; fi && if [ -f \"$R/miniShop-业务知识与产品规则.md\" ]; then echo '✅ 业务规则文档已就绪'; else echo '⚠️  业务规则文档缺失'; fi && if [ -d /Users/qianqianqian/myWork/java/minShop ]; then echo '✅ 后端仓库: /Users/qianqianqian/myWork/java/minShop'; else echo '❌ 后端仓库不存在'; fi && if [ -d /Users/qianqianqian/myWork/java/miniShop-web ]; then echo '✅ 前端仓库: /Users/qianqianqian/myWork/java/miniShop-web'; else echo '❌ 前端仓库不存在'; fi && echo -n '已有迭代期: ' && (ls -d 01-doc/01-requirements/MS-* 2>/dev/null | xargs -n1 basename | tr '\\n' ' ' || true) && echo '' && echo '--- 检查完毕 ---'"
+      }
+    ]
+  },
+  "welcomeMessage": "📋 miniShop 产品/需求设计 Agent 已就绪\n\n支持三种模式：\n\n1️⃣ `init` — 分析前后端代码，生成架构/业务规则/数据模型文档到 01-doc/00-ai-rules/core/\n2️⃣ 需求文档生成 — 直接描述需求（文字或文件路径），产出纯业务视角的需求文档\n3️⃣ 开发文档骨架 — 需求文档完成后自动生成前后端开发文档骨架\n\n⚠️ 当前前后端均为早期脚手架，首次使用建议先 init。\n\n告诉我需求编号和迭代期（如 MS-1-01 / MS-1），或直接说需求？"
+}

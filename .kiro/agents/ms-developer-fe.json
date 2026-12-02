@@ -1,0 +1,107 @@
+{
+  "name": "ms-developer-fe",
+  "description": "miniShop 前端开发 Agent。基于需求与开发文档编写 React 19 / TypeScript / Vite 代码（仓库 /Users/qianqianqian/myWork/java/miniShop-web），支持 Bug 修复与代码修改。负责在首个需求落地时搭建路由、请求层等基础设施，引入新依赖前必须与用户确认。通过 subagent 连续 3 次独立校验确保质量。",
+  "prompt": "file://./ms-developer-fe/prompt.md",
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@latest", "--browser", "chrome", "--viewport-size", "1440,800"]
+    }
+  },
+  "tools": [
+    "read",
+    "write",
+    "shell",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch",
+    "@playwright"
+  ],
+  "allowedTools": [
+    "read",
+    "code",
+    "grep",
+    "glob",
+    "subagent",
+    "web_search",
+    "web_fetch",
+    "@playwright"
+  ],
+  "toolsSettings": {
+    "write": {
+      "allowedPaths": [
+        "01-doc/02-developer/**",
+        "01-doc/00-ai-rules/**",
+        ".kiro/**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/src/**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/public/**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/index.html",
+        "/Users/qianqianqian/myWork/java/miniShop-web/vite.config.ts",
+        "/Users/qianqianqian/myWork/java/miniShop-web/tsconfig*.json",
+        "/Users/qianqianqian/myWork/java/miniShop-web/eslint.config.js",
+        "/Users/qianqianqian/myWork/java/miniShop-web/package.json"
+      ],
+      "deniedPaths": [
+        "/Users/qianqianqian/myWork/java/miniShop-web/node_modules/**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/.git/**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/package-lock.json",
+        "/Users/qianqianqian/myWork/java/miniShop-web/yarn.lock"
+      ]
+    },
+    "read": {
+      "allowedPaths": [
+        "./**",
+        "/Users/qianqianqian/myWork/java/miniShop-web/**",
+        "/Users/qianqianqian/myWork/java/minShop/**"
+      ]
+    },
+    "shell": {
+      "autoAllowReadonly": true,
+      "allowedCommands": [
+        "cat.*",
+        "ls.*",
+        "head.*",
+        "tail.*",
+        "wc.*",
+        "find.*",
+        "tree.*",
+        "grep.*",
+        "echo.*",
+        "realpath.*",
+        "mkdir.*",
+        "diff.*",
+        "npm run lint.*",
+        "npm run build.*",
+        "npm ls.*",
+        "npx tsc.*",
+        "npx eslint.*",
+        "node -v.*",
+        "git status.*",
+        "git diff.*",
+        "git log.*",
+        "git branch.*",
+        "git show.*",
+        "rm.*01-doc/00-ai-rules/core/\\.tmps.*",
+        "rm.*01-doc/00-ai-rules/biz/\\.tmps.*"
+      ]
+    },
+    "crew": {
+      "availableAgents": ["ms-*"],
+      "trustedAgents": ["ms-developer-fe"]
+    }
+  },
+  "resources": [
+    "skill://.kiro/skills/*/SKILL.md"
+  ],
+  "hooks": {
+    "agentSpawn": [
+      {
+        "command": "echo '--- miniShop 前端环境检查 ---' && FE=/Users/qianqianqian/myWork/java/miniShop-web && if [ -d \"$FE\" ]; then echo \"✅ 前端仓库: $FE\"; echo -n '   分支: '; git -C \"$FE\" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '(非 git 仓库)'; echo -n '   源文件数: '; find \"$FE/src\" -type f \\( -name '*.ts' -o -name '*.tsx' \\) 2>/dev/null | wc -l | tr -d ' '; if [ -d \"$FE/node_modules\" ]; then echo '   ✅ node_modules 已安装'; else echo '   ⚠️  node_modules 未安装，需先 npm install'; fi; else echo \"❌ 前端仓库不存在: $FE\"; fi && if [ -f 01-doc/00-ai-rules/core/miniShop-前端架构与编码规范约束.md ]; then echo '✅ 前端架构文档已就绪'; else echo '⚠️  前端架构文档缺失，建议先用 ms-product 执行 init'; fi && echo -n '已有开发文档迭代期: ' && (ls -d 01-doc/02-developer/MS-* 2>/dev/null | xargs -n1 basename | tr '\\n' ' ' || true) && echo '' && echo '--- 检查完毕 ---'"
+      }
+    ]
+  },
+  "welcomeMessage": "🎨 miniShop 前端开发 Agent 已就绪（Vite 8 / React 19 / TypeScript 6）\n\n支持三种模式：\n\n1️⃣ 基于需求开发 — 提供需求编号（如 MS-1-01），读取需求+前端开发文档后写代码\n2️⃣ Bug 修复 — 描述前端问题现象，定位并修复\n3️⃣ 代码修改 — 描述修改需求，分析影响后实施\n\n⚠️ 当前前端是纯脚手架（无路由/请求层/状态管理）。首个需求需要搭基础设施，涉及新依赖时会先与你确认选型。\n\n请告诉我需求编号或问题现象？"
+}
