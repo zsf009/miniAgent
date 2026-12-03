@@ -39,21 +39,33 @@ com.example.demo
 ├── DemoApplication              启动类
 ├── controller
 │   ├── HelloController          GET /hello
-│   └── UserController           GET /api/users、GET /api/users/{id}
+│   ├── SessionController        POST /api/sessions
+│   └── StallController          GET /api/stalls、GET/PUT /api/owners/{ownerId}/stall
 ├── service
-│   ├── UserService              接口
+│   ├── AuthService              登录接口
+│   ├── StallService             摊位接口
 │   └── impl
-│       └── UserServiceImpl      实现（经 UserMapper 读库，@Transactional(readOnly=true)）
+│       ├── AuthServiceImpl      登录实现
+│       └── StallServiceImpl     摊位实现
 ├── mapper
-│   └── UserMapper               @Mapper 接口，SQL 在 resources/mapper/UserMapper.xml
+│   ├── AccountMapper            @Mapper 接口，SQL 在 resources/mapper/AccountMapper.xml
+│   └── StallMapper              同上
 ├── common
 │   ├── Result                   统一响应结构
 │   ├── BusinessException        业务异常
 │   └── GlobalExceptionHandler   全局异常处理（含框架级 404/405/400）
 └── model
-    ├── entity / User            实体，对应表 `user`
-    ├── dto / UserDTO            传输对象
-    └── converter / UserConverter  Entity ↔ DTO 转换
+    ├── entity
+    │   ├── Account              账号实体，对应表 `account`
+    │   └── Stall                摊位实体，对应表 `stall`
+    ├── dto
+    │   ├── LoginRequest         登录入参
+    │   ├── SessionDTO           登录返回（不含密码）
+    │   ├── StallSaveRequest     保存摊位入参
+    │   └── StallDTO             摊位对外结构
+    └── converter
+        ├── AccountConverter     Account → SessionDTO，剔除密码
+        └── StallConverter       Stall ↔ StallDTO
 ```
 
 资源目录：
@@ -61,9 +73,11 @@ com.example.demo
 ```
 src/main/resources
 ├── application.properties       端口、数据源、MyBatis、Flyway 配置
-├── db/migration/                Flyway 迁移脚本（V1 建表、V2 初始数据）
-└── mapper/UserMapper.xml        MyBatis SQL
+├── db/migration/                Flyway 迁移脚本 V1–V5
+└── mapper/                      AccountMapper.xml、StallMapper.xml
 ```
+
+> 入参 DTO 用 `XxxRequest` 后缀（`LoginRequest` / `StallSaveRequest`），与出参 DTO 的 `XxxDTO` 区分，都放在 `model/dto` 下，不单独建 `vo` / `param` 包。
 
 分层职责：
 
@@ -150,21 +164,23 @@ flowchart LR
 
 ## 五、依赖注入约定 [现状]
 
-构造器注入，字段用 `private final`。代码中没有任何 `@Autowired`，`UserController` 的注释说明了理由：构造器注入比 `@Autowired` 字段注入更利于测试和不可变性。
+构造器注入，字段用 `private final`。代码中没有任何 `@Autowired` 字段注入 —— 构造器注入更利于测试和不可变性。
 
 ```java
 @RestController
-@RequestMapping("/api/users")
-public class UserController {
-    private final UserService userService;
+@RequestMapping("/api/sessions")
+public class SessionController {
+    private final AuthService authService;
 
-    public UserController(UserService userService) {
-        this.userService = userService;
+    public SessionController(AuthService authService) {
+        this.authService = authService;
     }
 }
 ```
 
-日志用 SLF4J `LoggerFactory.getLogger(当前类.class)`，由 starter 传递依赖，pom 未显式声明。`GlobalExceptionHandler` 与 `UserServiceImpl` 都已声明 logger；业务异常用 `log.warn`，系统异常用 `log.error` + 堆栈。入参值等技术细节记日志、不进 `Result.message`。
+多依赖同理，全部进构造器（`StallServiceImpl` 注入 `StallMapper` + `AccountMapper`）。
+
+日志用 SLF4J `LoggerFactory.getLogger(当前类.class)`，由 starter 传递依赖，pom 未显式声明。`GlobalExceptionHandler`、`AuthServiceImpl`、`StallServiceImpl` 都已声明 logger；业务异常用 `log.warn`，系统异常用 `log.error` + 堆栈。入参值等技术细节记日志、不进 `Result.message`。**密码不进任何级别的日志。**
 
 ## 六、现有接口清单 [现状]
 
@@ -173,14 +189,16 @@ public class UserController {
 | 方法 | 路径 | 请求参数 | 响应 | 来源 |
 |------|------|----------|------|------|
 | GET | `/hello` | 无 | `Result<String>`，data 为 `"Hello Spring Boot!"` | `HelloController` |
-| GET | `/api/users` | 无 | `Result<List<UserDTO>>`，无数据时 `[]` | `UserController` |
-| GET | `/api/users/{id}` | 路径参数 `id`（`Long`） | `Result<UserDTO>`；id≤0 → 400，不存在 → 404 | `UserController` |
+| POST | `/api/sessions` | body `{account, password, role}` | `Result<SessionDTO>`；凭据错 / 角色不匹配 → 400 | `SessionController` |
+| GET | `/api/stalls` | 无 | `Result<List<StallDTO>>`，按 `updatedAt` 倒序，无数据时 `[]` | `StallController` |
+| GET | `/api/owners/{ownerId}/stall` | 路径参数 `ownerId`（`Long`） | `Result<StallDTO>`；**未填写时 data 为 null 且 code=200**；非老板 → 400，账号不存在 → 404 | `StallController` |
+| PUT | `/api/owners/{ownerId}/stall` | 路径参数 + body `{stallName, mainBusiness}` | `Result<StallDTO>`，返回从库重读的最新值 | `StallController` |
 
-全部为 GET，无 `@PostMapping` / `@PutMapping` / `@DeleteMapping`，无 `@RequestBody`，无 `@RequestParam`。
+路由约定：业务接口用 `/api/<资源复数>`；从属资源用 `/api/<主资源复数>/{id}/<从属资源>`（如 `/api/owners/{ownerId}/stall`，单个从属资源用单数）；`/hello` 是健康检查，不遵循此约定。
 
-路由约定：业务接口用 `/api/<资源复数>`（如 `/api/users`、`/api/products`）；`/hello` 是健康检查，不遵循此约定。
+`StallController` 同时承载 `/api/stalls` 与 `/api/owners/{ownerId}/stall` 两类路径，因此类上不加 `@RequestMapping` 前缀，路径写在方法注解里。
 
-数据来源已是数据库（`user` 表），不再是内存 mock。`GET /api/users` 在 SQL 层固定 `LIMIT 0, 200` 兜底（编码规范禁止无界查询），响应结构仍是裸数组；正式分页结构待首个列表类业务需求统一定义。
+**`GET /api/stalls` 刻意不分页**，与「列表查询必须分页」的约定相悖，依据是本期账号固定、最多 3 个摊位。`StallService.listAll()` 的 Javadoc 已注明这不是可沿用的先例，进入「附近摊位发现」需求时必须改为分页或按距离截断。
 
 ## 七、Entity / DTO / Converter 约定 [现状]
 
@@ -190,7 +208,14 @@ public class UserController {
 - 转换调用发生在 Service 层
 - getter / setter / 构造器全部手写（未引入 Lombok）
 
-`User` 比 `UserDTO` 多 `createdAt` / `updatedAt`（`LocalDateTime`，对应表的 `created_at` / `updated_at`），这两个字段**不进 DTO**，是目前唯一的字段裁剪案例。两者共有字段为 `Long id`、`String name`、`String email`。
+现有两组 Entity/DTO 的字段差异：
+
+| Entity | DTO | 被裁剪的字段 | 目的 |
+|--------|-----|--------------|------|
+| `Account` | `SessionDTO` | **`password`**、`createdAt`、`updatedAt` | 密码在 Converter 层就不参与转换，不依赖序列化配置，不可能随响应泄露 |
+| `Stall` | `StallDTO` | `createdAt` | 对外只需要 `updatedAt`（列表排序依赖） |
+
+`toDTO` / `toEntity` **成对提供不是硬性要求**：`AccountConverter` 只有 `toSessionDTO`，因为账号是固定种子数据，不存在由外部入参构造账号实体的场景，硬凑一个 `toEntity` 反而给密码字段开了个写入口。
 
 ## 八、新增接口的完整步骤
 
@@ -256,16 +281,16 @@ public class ProductServiceImpl implements ProductService {
 
 ## 九、持久层 [现状：已落地]
 
-2026-12-02 落地：MySQL 8.4.11（库 `minishop`）+ MyBatis 4.0.1 + Flyway 11.14.1。`user` 表已建、初始数据已迁入、`UserServiceImpl` 的内存 mock 已移除。完整细节见 `core/miniShop-数据模型与存储架构.md` 与 `01-doc/02-developer/MS-1/MS-1-00 miniShop-前后端对接基础设施-后端.md`。
+2026-12-02 落地：MySQL 8.4.11（库 `minishop`）+ MyBatis 4.0.1 + Flyway 11.14.1。2026-12-03 落地 MS-1-01 的 `account` / `stall` 两表，并删除了脚手架遗留的 `user` 表与 User 全链路。完整细节见 `core/miniShop-数据模型与存储架构.md` 与 `01-doc/02-developer/MS-1/` 下两份后端开发文档。
 
 | 项 | 落地情况 |
 |----|----------|
 | 数据库 | MySQL 8.4.11，库 `minishop`，`utf8mb4` / `utf8mb4_0900_ai_ci`，InnoDB |
 | ORM | `mybatis-spring-boot-starter` 4.0.1（显式版本），连接池 HikariCP 7.0.2 |
 | 驱动 | `mysql-connector-j` 26.10.0（runtime） |
-| 迁移工具 | `spring-boot-flyway` + `flyway-core` + `flyway-mysql`，已执行 V1 / V2 |
-| Mapper | `mapper/UserMapper.java` + `resources/mapper/UserMapper.xml` |
-| 事务 | `UserServiceImpl` 两个查询方法标 `@Transactional(readOnly = true)` |
+| 迁移工具 | `spring-boot-flyway` + `flyway-core` + `flyway-mysql`，已执行 V1–V5 |
+| Mapper | `mapper/AccountMapper.java`、`mapper/StallMapper.java` + `resources/mapper/` 下两个 XML |
+| 事务 | Service 实现方法上标 `@Transactional`，只读查询加 `readOnly = true` |
 
 **不引入 JPA，不引入 MyBatis-Plus。**
 
@@ -274,7 +299,7 @@ public class ProductServiceImpl implements ProductService {
 ### 硬性要点
 
 - Mapper 只做存取，返回 Entity 或基本类型，**不返回 DTO、不含业务逻辑**；Controller **禁止直接注入 Mapper**
-- SQL 参数一律 `#{}`，**禁止 `${}`**；列表查询必须分页，禁止无界查询
+- SQL 参数一律 `#{}`，**禁止 `${}`**；列表查询必须分页，禁止无界查询（当前唯一例外是 `GET /api/stalls`，依据见第六章）
 - `@Transactional` 只标在 Service 实现方法上；只读查询加 `readOnly = true`
 - **禁止任何形式的自动建表**，表结构只由 Flyway 脚本定义；**已执行的脚本绝不修改**（会校验校验和，改了启动失败），修正一律新增版本号
 - 凭据只能用 `${VAR:默认}` 占位，真实密码不写进会入库的文件
@@ -289,19 +314,21 @@ public class ProductServiceImpl implements ProductService {
 | 参数校验 | ❌ | 无 `spring-boot-starter-validation`，无 `@Valid` / `@NotNull`；现仅 Service 内手写 if 判断。首个写接口落地前需引入（**要先问用户**） |
 | Lombok | ❌ | 是否引入待用户决策 |
 | 接口文档 | ❌ | 无 Swagger / SpringDoc |
-| 安全鉴权 | ❌ | 无 Spring Security，无登录、权限、拦截器、过滤器 |
+| 安全鉴权 | ⚠️ **缺口** | 无 Spring Security、无拦截器、无过滤器。已有登录接口（`POST /api/sessions`）但**服务端不保存会话、不做身份认证** —— `/api/owners/{ownerId}/stall` 的 `ownerId` 完全来自客户端，改 URL 就能读写别人的摊位。密码明文存库。**本期代码不得部署到任何可被外部访问的环境**，下一个涉及登录态的需求必须首先改造 |
 | CORS | ❌ | 无跨域配置。**开发期不需要**：前端走 Vite `/api` 代理。仅生产非同域部署时才需放开，方案由用户决定 |
-| 分页 | ❌ | `GET /api/users` SQL 层有 `LIMIT 0,200` 兜底，但无分页参数与分页响应结构 |
-| 写操作接口 | ❌ | 仅 GET，无 `@RequestBody` |
+| 分页 | ❌ | `GET /api/stalls` 刻意不分页（本期最多 3 条），无分页参数与分页响应结构。进入列表规模会增长的需求时必须补 |
+| 写操作接口 | ✅ 部分 | 已有 `POST /api/sessions`、`PUT /api/owners/{ownerId}/stall`，均用 `@RequestBody` 收 JSON。无 DELETE |
 | 配置类 | ❌ | 无 `@Configuration` 类 |
 | 多环境配置 | ❌ | 无 `application.yml`、无 profile 文件；`application-local.properties` 未创建（本机库空密码，占位默认值够用） |
-| 业务单测 | ⚠️ 部分 | `DemoApplicationTests` 为 `@WebMvcTest` + 4 个 Web 层用例；**Service / Mapper 层无单测**，Mapper 与迁移靠真实启动实测 |
+| 业务单测 | ⚠️ 部分 | `DemoApplicationTests` 为 `@WebMvcTest` + 6 个 Web 层用例；**Service / Mapper 层无单测**，Mapper 与迁移靠真实启动实测 |
 
 引入任何新依赖前必须与用户确认，不自行决定。
 
 ## 十一、测试现状
 
-`src/test/java/com/example/demo/DemoApplicationTests.java`：`@WebMvcTest(UserController.class)` + `@MockitoBean UserService`，不加载 DataSource / Flyway / MyBatis，因此不依赖本机 MySQL 是否运行。4 个用例覆盖正常返回、`BusinessException` → `code`、参数类型错 → 400、方法不匹配 → 405。
+`src/test/java/com/example/demo/DemoApplicationTests.java`：`@WebMvcTest({SessionController.class, StallController.class})` + `@MockitoBean AuthService` / `StallService`，不加载 DataSource / Flyway / MyBatis，因此不依赖本机 MySQL 是否运行。6 个用例覆盖正常返回且响应不含密码、`BusinessException` → `code`、空列表返回 `[]`、`data=null` 不是错误、参数类型错 → 400、方法不匹配 → 405。
+
+> 类名沿用脚手架的 `DemoApplicationTests`，实际内容是 Web 层切片测试，与启动类无关。名字已不准确，后续可改名为 `WebLayerTests`（属额外变更，未执行）。
 
 Boot 4 的测试注解包路径有变，照抄 Boot 3 的 import 会编译失败：
 
@@ -311,10 +338,15 @@ Boot 4 的测试注解包路径有变，照抄 Boot 3 的 import 会编译失败
 | `@AutoConfigureMockMvc` | 同上 |
 | `@MockitoBean` | `org.springframework.test.context.bean.override.mockito` |
 
+> ⚠️ **删除源文件后必须 `./mvnw clean`，不能只 `package`。** Maven 的增量编译不会清理 `target/classes` 中已无对应源文件的旧产物。删除 `UserMapper.xml` 后，残留在 `target/classes/mapper/` 里的副本仍会被 `mybatis.mapper-locations=classpath:mapper/*.xml` 扫到，而 `User` 类已不存在，启动时抛 `Could not resolve type alias ... ClassNotFoundException`。
+> 这个坑 `compile` 和 `test` 都测不出来（Web 层切片不加载 MyBatis），**只有真实启动才暴露**。
+
 ## 十二、变更记录
 
 | 日期 | 改动内容 | 来源 |
 |------|----------|------|
 | 2026-12-02 | 初始版本，基于 minShop 代码分析生成 | 代码分析 |
 | 2026-12-02 | 第九章持久层由「待裁决」改为「已定型」，补全实测依赖树、SQL / 事务 / Flyway 职责边界、`DemoApplicationTests` 连库失败的处理要求 | skill `ms-coding-standards` |
-| 2026-12-02 | **持久层落地后全面回填**：依赖清单补 `mapper` 层与五项新依赖（含 Boot 4 必需的 `spring-boot-flyway`）；错误码表新增 405 与框架级 404/400，异常链路补四个 handler；接口清单标注端口固定 8080；第八章新增接口步骤补入建表与 Mapper，Service 模板改为经 Mapper 读库且 message 去技术细节；第十章持久层改 ✅、CORS 说明细化；新增第十一章测试现状（含 Boot 4 测试注解包路径变更） | MS-1-00 后端落地实测 |
+| 2026-12-02 | **持久层落地后全面回填**：依赖清单补 `mapper` 层与五项新依赖（含 Boot 4 必需的 `spring-boot-flyway`）；错误码表新增 405 与框架级 404/400，异常链路补四个 handler；接口清单标注端口固定 8080；第八章新增接口步骤补入建表与 Mapper；第十章持久层改 ✅；新增第十一章测试现状 | MS-1-00 后端落地实测 |
+| 2026-12-03 | **MS-1-01 落地回填**：包结构与资源目录改为 `Account`/`Stall` 两组全链路并补入参 DTO 命名约定（`XxxRequest`）；依赖注入与日志示例换成 `SessionController`/`AuthServiceImpl`；接口清单改为 4 个实际接口并补从属资源路由约定（`/api/owners/{ownerId}/stall`）与「`GET /api/stalls` 刻意不分页」的依据；第七章改为两组 Entity/DTO 裁剪对照表（含密码剔除），说明 `toDTO`/`toEntity` 成对非硬性要求；第十章安全鉴权由 ❌ 改为 ⚠️ 缺口并写明 `ownerId` 越权风险、写接口改 ✅ 部分 | MS-1-01 后端落地 |
+| 2026-12-03 | **删除脚手架遗留的 User 全链路**（经用户明确授权）：8 个文件 + `V5__drop_legacy_user_table.sql`，`DemoApplicationTests` 迁移到 Session/Stall Controller 并扩到 6 个用例。新增「删除源文件后必须 `clean`」的踩坑记录 —— `target/classes` 残留的 `UserMapper.xml` 会导致启动失败，且 `compile` 与 `test` 都测不出来 | 用户授权 + 实测 |

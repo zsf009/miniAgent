@@ -25,7 +25,7 @@ com.example.demo
 └── common/                       # Result / BusinessException / GlobalExceptionHandler
 ```
 
-持久层方案 **MySQL 8.4 + MyBatis 4.0.1 + Flyway 已落地**（2026-12-02，`user` 表 + `UserMapper`），见下方「二、持久层约定」。**不再就选型询问用户。**
+持久层方案 **MySQL 8.4 + MyBatis 4.0.1 + Flyway 已落地**（`account` / `stall` 两表 + 对应 Mapper），见下方「二、持久层约定」。**不再就选型询问用户。**
 
 ### 硬性约定
 
@@ -189,7 +189,7 @@ spring.flyway.locations=classpath:db/migration
 
 ### 测试策略
 
-**已处理**（2026-12-02）：`DemoApplicationTests` 原为 `@SpringBootTest` + 空 `contextLoads()`，引入 DataSource 后会连库失败，现已改为 `@WebMvcTest(UserController.class)` + `@MockitoBean UserService` + 4 个 MockMvc 用例，不加载 DataSource / Flyway / MyBatis，不依赖本机 MySQL。
+**已处理**：`DemoApplicationTests` 原为 `@SpringBootTest` + 空 `contextLoads()`，引入 DataSource 后会连库失败，现为 `@WebMvcTest({SessionController.class, StallController.class})` + `@MockitoBean AuthService`/`StallService` + 6 个 MockMvc 用例，不加载 DataSource / Flyway / MyBatis，不依赖本机 MySQL。
 
 Boot 4 的注解包路径有变，照抄 Boot 3 的 import 会编译失败：
 
@@ -204,12 +204,14 @@ Boot 4 的注解包路径有变，照抄 Boot 3 的 import 会编译失败：
 **持久层相关改动只跑 `./mvnw -q test` 不够** —— Web 层切片测试不加载 DataSource，连不上库也能全绿。必须真实启动一次确认迁移执行：
 
 ```bash
-cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q -DskipTests package
+cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q clean package -DskipTests
 nohup java -jar target/litttle-0.0.1-SNAPSHOT.jar > /tmp/minishop-boot.log 2>&1 &
 # 等 "Started DemoApplication"，确认日志含 "Successfully applied N migrations"，curl 验完即 pkill
 ```
 
 启动前确认 MySQL 在跑，不自行启停数据库服务。
+
+> ⚠️ **删除过源文件时必须加 `clean`。** Maven 增量编译不会清理 `target/classes` 里已无对应源文件的旧产物。实测教训：删掉 `UserMapper.xml` 与 `User` 类后只跑 `package`，残留在 `target/classes/mapper/` 的 XML 副本仍被 `mybatis.mapper-locations=classpath:mapper/*.xml` 扫到，启动时抛 `Could not resolve type alias ... ClassNotFoundException`。**`compile` 和 `test` 都测不出来**（Web 层切片不加载 MyBatis），只有真实启动才暴露。
 
 ---
 
@@ -256,5 +258,5 @@ cd /Users/qianqianqian/myWork/java/miniShop-web && npm run build         # 构�
 
 - 后端所有接口返回 `{ code, message, data }`，前端在请求层统一解包
 - 后端 DTO 字段名即前端类型字段名，命名用 `camelCase`，两端保持一致
-- 路由前缀统一 `/api/`，资源名用复数（`/api/users`、`/api/orders`）
+- 路由前缀统一 `/api/`，资源名用复数（`/api/sessions`、`/api/stalls`、`/api/orders`）；从属资源用 `/api/<主资源复数>/{id}/<从属资源>`（如 `/api/owners/{ownerId}/stall`，单个从属资源用单数）
 - 新增或修改接口时，前后端开发文档中的「接口设计」章节必须同步更新，字段名、类型、是否必填、错误码逐项对齐

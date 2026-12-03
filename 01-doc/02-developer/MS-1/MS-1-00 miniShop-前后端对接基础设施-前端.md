@@ -25,6 +25,8 @@
 
 未改动：`src/App.tsx`、`src/main.tsx`、`package.json`、`package-lock.json`、`yarn.lock`。
 
+> ⚠️ **本章是 MS-1-00 当时的实现记录。`src/types/user.ts` 与 `src/services/user.ts` 已于 2026-12-03 删除** —— 后端 User 全链路（含 `/api/users`、`/api/users/{id}`）已按用户授权移除，这两个文件成为指向已删接口的死代码。本文下方涉及 `User` 类型和 `getUserList` / `getUserById` 的内容同样已失效，保留仅为追溯当时的对接方式。请求层 `http.ts`、`Result<T>` 类型和 `/api` 代理不受影响，仍是现行基础设施。
+
 ## 三、前端实现
 
 ### 3.1 页面与路由
@@ -87,11 +89,11 @@
 ### 3.6 调用示例
 
 ```ts
-import { getUserById } from '../services/user'
+import { getMyStall } from '../services/stall'
 import { ApiError, NetworkError } from '../services/http'
 
 try {
-  const user = await getUserById(1)   // user: User，已解包
+  const stall = await getMyStall(1)   // stall: Stall | null，已解包
 } catch (error) {
   if (error instanceof ApiError) {
     // error.code / error.message 可直接展示
@@ -120,7 +122,7 @@ try {
 | # | 要求 | 现状（核对自 `minShop` 源码） | 不做的后果（前端侧） |
 |---|------|------------------------------|---------------------|
 | P0-1 | **所有 `/api/**` 响应必须是 `Result` 结构**，含异常路径。不得裸返回 DTO、`String`、Spring 默认错误体 | `UserController`、`HelloController` 都返回 `Result`，`GlobalExceptionHandler` 覆盖 `BusinessException` 与 `Exception` | 响应无 `code` 字段 → 请求层抛 `NetworkError`「响应结构不符合 Result」，页面只能显示通用服务异常 |
-| P0-2 | **路径不存在 / 方法不匹配时也要返回 `Result`**。Spring 默认的 404、405 错误体不经 `@RestControllerAdvice`，形如 `{timestamp, status, error, path}`，没有 `code` | 未处理。无 `ErrorController` 实现、无 `NoHandlerFoundException` 处理 | 前端拼错路径或后端改路由后，报错信息是「响应结构不符合 Result」而非「接口不存在」，排查成本高<br>⚠️ 此项前端**未实测**（核对时后端未在 8080 运行），请后端启动后用 `curl -i localhost:8080/api/not-exist` 确认实际响应再决定如何处理 |
+| P0-2 | **路径不存在 / 方法不匹配时也要返回 `Result`**。Spring 默认的 404、405 错误体不经 `@RestControllerAdvice`，形如 `{timestamp, status, error, path}`，没有 `code` | 未处理。无 `ErrorController` 实现、无 `NoHandlerFoundException` 处理 | 前端拼错路径或后端改路由后，报错信息是「响应结构不符合 Result」而非「接口不存在」，排查成本高<br>✅ **已由后端实测确认并处理**（2026-12-03）：`GET /api/not-exist` 返回 `{"code":404,"message":"请求的接口不存在"}`，HTTP 状态仍为 200，已纳入 `Result` 结构。另新增 405「请求方法不支持」 |
 | P0-3 | **端口固定 8080**，若变更需提前告知 | `application.properties` 只有 `spring.application.name=demo`，端口为默认 8080 | `vite.config.ts` 的代理 target 失效，所有请求 502 |
 | P0-4 | **列表接口无数据返回 `[]`，不要返回 `null`** | `getAllUsers()` 返回 `new ArrayList<>()`，符合要求；后续新接口需保持 | `data` 为 `null` 时前端 `.map()` 直接崩溃。前端不会加 `?? []` 掩盖 |
 
@@ -188,7 +190,7 @@ try {
 | `npm run lint` | 通过（exit 0） |
 | Vite 代理链路 | 临时 mock 占位 8080，经 `localhost:5173/api/users` 取到 `{code:200,...}`；`code:404` 场景 HTTP 仍为 200，验证了「只能按 code 判断成败」 |
 | 真实后端联调 | ⏳ 未执行，后端服务当时未在 8080 运行 |
-| 第四章 P0-2（Spring 默认 404 响应形态） | ⏳ 未实测，待后端启动后确认 |
+| 第四章 P0-2（接口路径不存在的响应形态） | ✅ 后端已实测并处理：返回 `{"code":404,"message":"请求的接口不存在"}`，HTTP 200 |
 
 ## 八、变更记录
 
@@ -197,3 +199,4 @@ try {
 | 2026-12-02 | 初始版本：Vite `/api` 代理、fetch 请求层、user 类型与 service |
 | 2026-12-02 | 校验修复：`http.ts` 读取响应体阶段也走 `toFailure` 归类，避免超时 / 主动取消被误报为「响应解析失败」 |
 | 2026-12-02 | 新增第四章「对后端的对接要求」（含立场声明与 P0/P1/P2 清单、变更通知机制），原四～七章顺延为五～八章 |
+| 2026-12-03 | 按后端汇总文档同步：`user.ts` / `types/user.ts` 已删除（后端 User 全链路移除），调用示例改用 `getMyStall`；第四章 P0-2 由「未实测」更新为后端已实测处理 |

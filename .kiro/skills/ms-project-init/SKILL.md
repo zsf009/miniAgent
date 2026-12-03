@@ -13,7 +13,7 @@ description: miniShop 项目知识库初始化流程。通过 subagent 并行分
 
 当前两个仓库的实际状态：
 
-- 后端 `minShop`：已有完整分层骨架（controller / service+impl / model{entity,dto,converter} / common{Result,BusinessException,GlobalExceptionHandler}），但无持久层，`UserServiceImpl` 用内存 mock 数据
+- 后端 `minShop`：完整分层骨架（controller / service+impl / mapper / model{entity,dto,converter} / common{Result,BusinessException,GlobalExceptionHandler}）+ 持久层已接通（MySQL + MyBatis + Flyway，`account` / `stall` 两表）
 - 前端 `miniShop-web`：仅 Vite + React 19 脚手架，无路由、无状态管理、无请求层
 
 因此 init 产出的文档必须**区分「现状」与「约定」**：

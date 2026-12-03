@@ -2,6 +2,7 @@
 
 > 需求文档：`01-doc/01-requirements/MS-1/MS-1-01 miniShop-账号登录与角色首页.md`
 > 前端开发文档：`01-doc/02-developer/MS-1/MS-1-01 miniShop-账号登录与角色首页-前端.md`
+> 迭代期汇总：`01-doc/02-developer/MS-1/MS-1 miniShop-后端改动汇总与待配合事项.md`（接口契约总表、`message` 全表、跨角色待配合清单）
 > 代码根：`/Users/qianqianqian/myWork/java/minShop`，包根 `com.example.demo`
 > 状态：**已落地**（2026-12-03）。接口契约与骨架完全一致，未做任何契约变更，前端无需调整。实测记录见第九章。
 
@@ -367,3 +368,4 @@ ON DUPLICATE KEY UPDATE
 |------|----------|
 | 2026-12-02 | 初始版本，基于需求文档生成骨架 |
 | 2026-12-03 | **落地完成**：20 个新增文件，0 个已有文件被修改，接口契约与骨架零偏差。回填实际表结构（时间字段用 `DATETIME(3)`、列名 `account_name`、排序加次级键 `id DESC` 三处决策及依据）、实现要点（登录校验顺序、upsert 原子性与 `AS new` 语法、`id` 跳号现象、保存后重读库、身份校验边界）、第九章完整实测记录 |
+| 2026-12-03 | **删除脚手架遗留的 User 全链路**（用户授权，与本需求无直接关系但在同一轮完成）：`V5__drop_legacy_user_table.sql` + 后端 8 个文件（`UserController` / `UserService` / `UserServiceImpl` / `User` / `UserDTO` / `UserConverter` / `UserMapper` / `UserMapper.xml`）。`DemoApplicationTests` 从 `@WebMvcTest(UserController.class)` 迁移到 `@WebMvcTest({SessionController.class, StallController.class})`，用例 4 → 6，新增「空列表返回 `[]`」与「`data=null` 不是错误」两项断言。前端的 `src/services/user.ts`、`src/types/user.ts` **未处理**，需 `ms-developer-fe` 跟进 |

@@ -42,21 +42,32 @@
 
 | 文件 | 职责 |
 |------|------|
-| `src/main.tsx` | 入口，`createRoot` 挂载 `#root`，`<StrictMode>` 包裹 `<App />`，引入 `index.css`；**第一行引入 antd-mobile 的 React 19 兼容层** |
-| `src/App.tsx` | 脚手架欢迎页（`useState` 计数器 + 文档链接），无业务逻辑 |
+| `src/main.tsx` | 入口，`createRoot` 挂载 `#root`，`<StrictMode>` 包裹 `<App />`，引入 `index.css` 与 `styles/theme.css`；**第一行引入 antd-mobile 的 React 19 兼容层** |
+| `src/App.tsx` | 仅挂载 `<AppRouter />` |
 | `src/compat/antdMobileReact19.ts` | antd-mobile v5 + React 19 兼容层（见第十一章），副作用模块 |
+| `src/router/AppRouter.tsx` | 路由表：`/login`、`/owner`、`/stalls`、`*` |
+| `src/router/RequireRole.tsx` | 角色守卫，未登录或角色不符则 `<Navigate replace>` |
+| `src/router/GuestOnly.tsx` | 已登录访问 `/login` 时重定向到对应首页 |
+| `src/router/RootRedirect.tsx` | 未知路径按登录态兜底重定向 |
+| `src/pages/login/LoginPage.tsx` + `.css` | 登录页（角色选择 + 账号密码表单） |
+| `src/pages/owner/OwnerHomePage.tsx` + `.css` | 老板主页（摊位信息编辑） |
+| `src/pages/stalls/StallListPage.tsx` + `.css` | 摊位选择页（列表 / 空态 / 错误态） |
 | `src/services/http.ts` | 请求层：`request` / `http`、`ApiError`、`NetworkError`（见第七章） |
-| `src/services/user.ts` | 用户接口函数 `getUserList()` / `getUserById(id)` |
-| `src/types/api.ts` | `Result<T>` 类型 |
-| `src/types/user.ts` | `User` 类型（对应后端 `UserDTO`） |
+| `src/services/auth.ts` | `login()` |
+| `src/services/stall.ts` | `getMyStall()` / `saveMyStall()` / `getStallList()` |
+| `src/types/api.ts` | `Result<T>` 类型 + code 语义表 |
+| `src/types/auth.ts` | `Role` / `LoginRequest` / `Session` |
+| `src/types/stall.ts` | `Stall` / `StallSaveRequest` |
+| `src/utils/session.ts` | 登录态读写清除 + `homePathOf()`，基于 `localStorage` |
+| `src/styles/theme.css` | B 站蓝/粉主题变量（见第十一章） |
 | `src/vite-env.d.ts` | `vite/client` 引用 + `VITE_API_BASE_URL` 类型声明 |
-| `src/index.css` | 全局样式 |
-| `src/App.css` | App 组件样式 |
-| `src/assets/` | `react.svg`、`vite.svg`、`hero.png` |
-| `index.html` | HTML 模板，title 为 `my-app`，挂载点 `#root` |
-| `public/` | `favicon.svg`、`icons.svg` |
+| `src/index.css` | 移动端全局基座 |
+| `index.html` | HTML 模板，title 为 `miniShop`，含移动端 viewport 与 `theme-color` |
+| `public/` | `favicon.svg`（脚手架自带，待换成业务 logo） |
 
-`src` 下**不存在**：`pages/`、`components/`、`router/`、`store/`、`hooks/`、`utils/`。
+`src` 下**不存在**：`components/`、`store/`、`hooks/`。页面都不复杂暂未抽公共组件；登录态用 `localStorage` 直读，未引入全局状态方案。
+
+> 已删除的文件：`src/services/user.ts`、`src/types/user.ts`（后端 User 全链路已删，`/api/users` 现返回 `code=404`）；`src/App.css`、`src/assets/`、`public/icons.svg`（主题预览页与 Vite 脚手架遗留）。
 
 ## 三、构建与检查命令 [现状]
 
@@ -115,25 +126,27 @@ ESLint 为 Flat Config（`defineConfig` + `globalIgnores(['dist'])`），作用�
 
 `react-refresh.vite` 规则要求：组件文件只导出组件，常量和工具函数放单独文件，否则 HMR 规则告警。
 
-## 五、目录结构约定 [部分现状]
+## 五、目录结构 [现状]
 
 ```
 src/
-├── services/       ✅ 已建 — 请求层与接口函数，按资源拆文件（http.ts、user.ts）
-├── types/          ✅ 已建 — 与后端对应的类型定义（api.ts、user.ts）
-├── compat/         ✅ 已建 — 第三方库兼容层（antdMobileReact19.ts），副作用模块
-├── components/     ❌ 待建 — 跨页面复用组件
+├── pages/          ✅ 一个目录一个页面（login / owner / stalls），各自带 .tsx + .css
+├── router/         ✅ 路由表 AppRouter + 三个守卫组件
+├── services/       ✅ 请求层与接口函数，按资源拆文件（http.ts、auth.ts、stall.ts）
+├── types/          ✅ 与后端对应的类型定义（api.ts、auth.ts、stall.ts）
+├── utils/          ✅ 纯函数工具（session.ts）
+├── styles/         ✅ 主题变量（theme.css）
+├── compat/         ✅ 第三方库兼容层（antdMobileReact19.ts），副作用模块
+├── components/     ❌ 待建 — 跨页面复用组件，出现重复再抽
 ├── hooks/          ❌ 待建 — 自定义 hooks
-├── pages/          ❌ 待建 — 页面组件，一个目录一个页面（index.tsx + 样式）
-├── router/         ❌ 待建 — 路由配置（react-router 7 已安装）
-├── utils/          ❌ 待建 — 纯函数工具
-├── vite-env.d.ts   ✅ 已建 — 环境变量类型声明
-├── App.tsx
-└── main.tsx
+├── vite-env.d.ts   ✅ 环境变量类型声明
+├── App.tsx         ✅ 仅挂载路由
+└── main.tsx        ✅ 入口
 ```
 
 > ⚠️ 接口函数目录最终定为 `services/`（本文初版写的 `api/` 作废），与 `ms-developer-fe` 规范一致。
 > `compat/` 放"为绕开第三方库缺陷而存在"的代码，每个文件必须注明问题、方案和**移除条件**，避免长期沉淀为无人敢删的黑魔法。
+> 页面目录内的组件文件名用 PascalCase 与组件同名（如 `pages/login/LoginPage.tsx`），不用 `index.tsx`，便于在编辑器里按文件名定位。
 
 ## 六、组件与 hooks 写法约定 【待落地】
 
@@ -206,7 +219,9 @@ export default defineConfig({
 })
 ```
 
-约束：前端代码只写相对路径 `/api/users`，**不得出现 `http://localhost:8080`**。`GET /hello` 不在 `/api` 下，不走代理。
+约束：前端代码只写相对路径（如 `/api/stalls`），**不得出现 `http://localhost:8080`**。
+
+> `/api/users`、`/api/users/{id}`、`/hello` 均已随后端 User 全链路删除而移除，不要再作为示例引用。
 
 后端未启动时代理返回 502，请求层抛 `NetworkError`。
 
@@ -218,7 +233,7 @@ export default defineConfig({
 |------|------|-------------|
 | 请求层 | ✅ `src/services/http.ts`，原生 fetch + `Result` 解包 | 是否改用 axios（替换面仅 `http.ts`） |
 | `/api` 代理 | ✅ `vite.config.ts` → `localhost:8080` | — |
-| API 类型定义 | ✅ `src/types/api.ts`、`src/types/user.ts` | — |
+| API 类型定义 | ✅ `src/types/api.ts`（含 code 语义表）、`src/types/auth.ts`、`src/types/stall.ts` | — |
 | 环境变量 | ✅ `VITE_API_BASE_URL`（类型已声明，暂无 `.env` 文件） | 生产接口地址策略 |
 | UI 组件库 | ✅ antd-mobile 5.43.0 + React 19 兼容层（第十一章） | 主色与是否保留暗色模式 |
 | 路由库 | ✅ react-router 7.18.7 已安装 | 路由结构与页面清单（`src/router/` 未建） |
@@ -325,5 +340,6 @@ antd-mobile 的 `module` 指向 `es/index.js` 且 `sideEffects` 配置完整，*
 |------|----------|
 | 2026-12-02 | 初始版本，基于 miniShop-web 代码分析生成 |
 | 2026-12-02 | MS-1-00 回填：第二章文件清单补 services/types/vite-env；第五章目录结构（`api/` 改为 `services/`）、第七章请求层、第八章代理、第九章能力表由「待落地」改为现状 |
+| 2026-12-03 | MS-1-01 落地后回填：第二章文件清单、第五章目录结构改为现状（pages/router/utils/styles 已建）；第八章示例路径不再用已删除的 `/api/users`；第九章能力表更新类型定义文件 |
 | 2026-12-02 | 移动端 UI 基建：确认形态为移动端 H5、包管理器 yarn 1；装入 antd-mobile 5.43.0 + react-router 7.18.7；新增第十一章（含 React 19 兼容层实测结论、主题变量、按需加载、写法约束、待重写的样式基座）；补 Node 20.20.2 的环境约束 |
 | 2026-12-02 | 第六章补齐 skill `ms-coding-standards` 中的约定：React 19 不用 `forwardRef`、禁止 `any`、样式方案需确认、金额不用浮点；第十章改为选型状态表（请求库已定为原生 fetch，路由库仍未定） |

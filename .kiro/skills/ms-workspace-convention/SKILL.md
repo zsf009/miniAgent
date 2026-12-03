@@ -84,13 +84,15 @@ tests/                                 # Playwright E2E 脚本
 
 两个代码仓库目前的状态（截至 2026-12-02，MS-1-00 前后端对接基础设施落地后）：
 
-- 前端：已有请求层与类型（`src/services/http.ts` 封装 `fetch` + `Result` 解包、`src/services/user.ts`、`src/types/{api,user}.ts`），`vite.config.ts` 配了 `/api` → `localhost:8080` 代理。**仍无路由、无状态管理、无 UI 组件库**，`App.tsx` 还是脚手架欢迎页
-- 后端：分层骨架 + **持久层已接通**（MySQL 8.4.11 / MyBatis 4.0.1 / Flyway，`user` 表已建，`mapper/UserMapper` + `resources/mapper/UserMapper.xml`，内存 mock 已移除）。`GlobalExceptionHandler` 已覆盖框架级 404 / 405 / 400。端口显式固定 8080
+- 前端：已有请求层与类型（`src/services/http.ts` 封装 `fetch` + `Result` 解包、`src/types/api.ts`），`vite.config.ts` 配了 `/api` → `localhost:8080` 代理。`react-router` 与 `antd-mobile` 已安装，MS-1-01 的页面与路由正在落地中
+- 后端：分层骨架 + **持久层已接通**（MySQL 8.4.11 / MyBatis 4.0.1 / Flyway）。业务模型为 `account`（5 个固定账号，角色 `OWNER`/`CUSTOMER`）与 `stall`（摊位，`owner_id` 一对一关联账号），对应 `AccountMapper` / `StallMapper`。接口：`POST /api/sessions` 登录、`GET /api/stalls` 摊位列表、`GET`/`PUT /api/owners/{ownerId}/stall` 老板自己的摊位。`GlobalExceptionHandler` 已覆盖框架级 404 / 405 / 400。端口显式固定 8080
+- 脚手架遗留的 `user` 表与 User 全链路**已于 2026-12-03 删除**（经用户授权，`V5__drop_legacy_user_table.sql`）。它与 `account` 零关联，留着会造成「账号和用户怎么关联」的混淆。**不要重建**；后续需要用户资料应在 `account` 上加字段或新建 `account_profile` 一对一表
 - `core/` 下四份架构文档已生成并已回填为现状
-- 前后端联调链路已实测打通（`GET /api/users` 经 Vite 代理取到数据库数据）
+- 前后端联调链路已实测打通（经 Vite 代理访问后端取到数据库数据）
 
 因此：
 - 新需求可以直接基于现有分层与请求层开发，**不需要再搭基础设施**
-- 前端首次用到路由 / 状态管理 / UI 库时仍需向用户确认选型
+- 前端首次用到状态管理 / 新 UI 库时仍需向用户确认选型
 - 持久层选型已定并落地（MySQL + MyBatis 4.0.1 + Flyway），**不要再询问用户选型**；新增表一律走 Flyway 新版本脚本，**已执行的脚本不可修改**
-- **后端持久层改动必须真实启动验证**：`./mvnw -q compile` 只验证依赖解析，`@WebMvcTest` 切片不加载 DataSource，两者全绿也不能证明数据库通了
+- **后端持久层改动必须真实启动验证**：`./mvnw -q compile` 只验证依赖解析，`@WebMvcTest` 切片不加载 DataSource，两者全绿也不能证明数据库通了。**删过源文件时还要加 `clean`**，否则 `target/classes` 的残留产物会导致启动失败
+- 后端**无身份认证**：`/api/owners/{ownerId}/stall` 的 `ownerId` 来自客户端，改 URL 就能读写别人的摊位，密码也是明文存库。**这套代码不得部署到任何可被外部访问的环境**

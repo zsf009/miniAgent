@@ -2,7 +2,10 @@
 
 > 需求来源：用户口述「先不做需求，完成与前端的链接、生成文档，以及数据库的打通」，无正式需求文档
 > 前端文档：`01-doc/02-developer/MS-1/MS-1-00 miniShop-前后端对接基础设施-前端.md`（第四章为前端对后端的诉求清单，本文逐项回应）
+> 迭代期汇总：`01-doc/02-developer/MS-1/MS-1 miniShop-后端改动汇总与待配合事项.md`（**接口契约现状以汇总文档为准**）
 > 关联 core 文档：`core/miniShop-后端架构与编码规范约束.md`、`core/miniShop-数据模型与存储架构.md`
+>
+> ⚠️ **本文描述的 `user` 表与 User 全链路已于 2026-12-03 删除**（经用户授权，见第十章变更记录与 `core/miniShop-数据模型与存储架构.md` 第一章末）。下文保留当时的实现记录，**不改写历史**；但其中关于 `user` 表、`UserMapper`、`GET /api/users` 的描述已不是现状。本期真正长期生效的产出是：持久层接入（MyBatis + Flyway + MySQL）、端口固定 8080、框架级错误的 `Result` 包装。
 
 ## 一、实现概述
 
@@ -312,3 +315,4 @@ Mapper 只做存取，返回 Entity，不返回 DTO、不含业务逻辑。Contr
 |------|----------|
 | 2026-12-02 | 初始版本（设计稿）：MySQL + MyBatis + Flyway 接入方案、框架级错误的 Result 包装、对前端 P0 诉求的回应 |
 | 2026-12-02 | 落地并实测完成：补 `spring-boot-flyway` 依赖（Boot 4 自动配置拆模块）、修正 `characterEncoding` 为 `UTF-8`、`DemoApplicationTests` 改 `@WebMvcTest` 并扩到 4 个用例；第六章替换为真实验证结果（Flyway 迁移成功、接口链路 9 项全绿、前端 P0 四项满足） |
+| 2026-12-03 | **本期的 `user` 表与 User 全链路已删除**（经用户授权）：`V5__drop_legacy_user_table.sql` + 后端 8 个文件。原因是它与 MS-1-01 的 `account` 账号体系零关联、表名与 `user1`/`user2` 账号名撞车，持续造成「账号和用户怎么关联」的误解。`GET /api/users` 现返回 `code=404 请求的接口不存在`。`DemoApplicationTests` 的 4 个用例已迁移到 `SessionController`/`StallController` 并扩到 6 个。本文正文保留当时记录不改写，仅加头部提示 |
