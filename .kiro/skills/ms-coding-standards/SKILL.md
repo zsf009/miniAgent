@@ -17,6 +17,7 @@ com.example.demo
 ├── controller/                   # 路由层：接收请求、调 Service、返回 Result
 ├── service/                      # 业务接口（面向接口编程）
 │   └── impl/                     # 业务实现，@Service 标注在 impl 上
+├── mapper/                       # 数据访问：@Mapper 接口，SQL 在 resources/mapper/*.xml
 ├── model/
 │   ├── entity/                   # 数据库实体，不直接出接口
 │   ├── dto/                      # 对外数据传输对象
@@ -24,7 +25,7 @@ com.example.demo
 └── common/                       # Result / BusinessException / GlobalExceptionHandler
 ```
 
-持久层方案已定型为 **MySQL 8.4 + MyBatis 4.0.1 + Flyway**，见下方「二、持久层约定」。代码落地前该节即唯一依据，**不再就选型询问用户**。
+持久层方案 **MySQL 8.4 + MyBatis 4.0.1 + Flyway 已落地**（2026-12-02，`user` 表 + `UserMapper`），见下方「二、持久层约定」。**不再就选型询问用户。**
 
 ### 硬性约定
 
@@ -34,7 +35,8 @@ com.example.demo
 | 依赖注入用构造器 | `private final XxxService x;` + 构造器赋值，禁止 `@Autowired` 字段注入 |
 | 统一响应 `Result<T>` | 只用静态工厂 `Result.success(data)` / `Result.error(code, msg)`，`Result` 构造器私有 |
 | 业务失败抛 `BusinessException` | Service 层抛出，`GlobalExceptionHandler` 统一转 `Result`；不在 Controller 里 try-catch |
-| 错误码语义 | `BusinessException(msg)` → 400；`BusinessException(404, msg)` → 资源不存在；系统异常 → 500 |
+| 错误码语义 | `BusinessException(msg)` → 400；`BusinessException(404, msg)` → 资源不存在；系统异常 → 500。框架级错误也已包进 `Result`：路径不存在 → 404、方法不匹配 → 405、参数类型错 → 400 |
+| message 面向用户 | `message` 会被前端直接展示，**不许带技术细节**（入参值、SQL、堆栈、内部 ID），这些只进日志 |
 | Entity 不出接口 | Service 返回 DTO，经 `XxxConverter.toDTO()` 转换，禁止在 Controller/Service 里散落转换代码 |
 | 路由规范 | `@RequestMapping("/api/<资源复数>")` + `@GetMapping`/`@PostMapping`/`@PutMapping`/`@DeleteMapping`，路径参数用 `@PathVariable` |
 | 日志 | `private static final Logger log = LoggerFactory.getLogger(Xxx.class);`，业务异常 `log.warn`，系统异常 `log.error` |
@@ -76,7 +78,7 @@ cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q test         # 单测
 | 存储引擎 | InnoDB |
 | 启停 | 启：`/usr/local/mysql/bin/mysqld_safe --basedir=/usr/local/mysql --datadir=/usr/local/mysql/data &`<br>停：`/usr/local/mysql/bin/mysqladmin -u root shutdown` |
 
-### 依赖（已实测 `dependency:tree` 解析通过，无冲突）
+### 依赖（已实测**运行时生效**，2026-12-02 真实启动验证）
 
 ```xml
 <dependency>
@@ -88,6 +90,10 @@ cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q test         # 单测
   <groupId>com.mysql</groupId>
   <artifactId>mysql-connector-j</artifactId>
   <scope>runtime</scope>
+</dependency>
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-flyway</artifactId>
 </dependency>
 <dependency>
   <groupId>org.flywaydb</groupId>
@@ -102,9 +108,13 @@ cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q test         # 单测
 要点：
 
 - `mybatis-spring-boot-starter` **必须显式写 `4.0.1`**，不在 Boot BOM 中。**绝不能用 3.x**（只支持 Boot 3，会炸）
+- **`spring-boot-flyway` 不可省。** Spring Boot 4 把各集成的自动配置从 `spring-boot-autoconfigure` 拆成了独立模块，`FlywayAutoConfiguration` 在 `org.springframework.boot:spring-boot-flyway`（包 `org.springframework.boot.flyway.autoconfigure`），`flyway-core` 不传递带入它。漏掉的表现是**静默失效**：编译通过、依赖树正常、应用正常启动，但启动日志零条 Flyway 记录、表也没建。Boot 3 的写法在这里不适用
 - 其余三个**不写 `<version>`**，由 Boot 4.0.10 BOM 托管
-- 实测解析结果：starter 4.0.1 自动带 `spring-boot-starter-jdbc:4.0.10`、`mybatis:3.5.19`、`mybatis-spring:4.0.0`、`HikariCP:7.0.2`；`mysql-connector-j:26.10.0`；`flyway:11.14.1`
-- 改完 `pom.xml` 立刻 `./mvnw -q compile` 验证
+- 实测解析结果：starter 4.0.1 自动带 `spring-boot-starter-jdbc:4.0.10`、`mybatis:3.5.19`、`mybatis-spring:4.0.0`、`HikariCP:7.0.2`、`spring-jdbc:7.0.11`；`mysql-connector-j:26.10.0`；`spring-boot-flyway:4.0.10`；`flyway-core`/`flyway-mysql:11.14.1`
+- 改完 `pom.xml` 跑 `./mvnw -q compile` 只能验证**解析**。**解析通过不等于运行时生效** —— 持久层改动必须真实启动一次，确认日志里有 `Successfully applied N migrations`
+
+> ⚠️ 遇到 Boot 4 下某个 starter 的自动配置「没反应」时，先查 `FlywayAutoConfiguration` 这类自动配置类到底在哪个 jar：
+> `for j in $(find ~/.m2/repository/org/springframework/boot -name "*.jar" | grep -v sources); do unzip -l "$j" | grep -q "XxxAutoConfiguration.class" && echo "$j"; done`
 
 ### 包结构（在现有分层上扩展，不动已有层）
 
@@ -157,11 +167,12 @@ com.example.demo
 
 ### 配置与凭据
 
-入库的 `src/main/resources/application.properties`：
+入库的 `src/main/resources/application.properties`（已落地，实测可连）：
 
 ```properties
 spring.application.name=demo
-spring.datasource.url=jdbc:mysql://localhost:3306/minishop?useUnicode=true&characterEncoding=utf8mb4&serverTimezone=Asia/Shanghai
+server.port=8080
+spring.datasource.url=jdbc:mysql://localhost:3306/minishop?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
 spring.datasource.username=${DB_USER:root}
 spring.datasource.password=${DB_PASSWORD:}
 mybatis.mapper-locations=classpath:mapper/*.xml
@@ -170,20 +181,35 @@ spring.flyway.enabled=true
 spring.flyway.locations=classpath:db/migration
 ```
 
+- **`characterEncoding` 填 Java 字符集名 `UTF-8`，不能填 `utf8mb4`。** 该参数走 `Charset.forName()`，写 `utf8mb4` 会抛 `SQLException: Unsupported character encoding 'utf8mb4'`；驱动自己会把 `UTF-8` 映射到服务端 `utf8mb4`。坑在于 Hikari 懒初始化，**启动不报错，首次请求才 500**
+- `server.port=8080` 显式固定：前端 `vite.config.ts` 的 `/api` 代理 target 依赖它，变更必须通知前端
 - 凭据只能用 `${VAR:默认}` 占位
 - 真实凭据放 `application-local.properties`（已在后端仓库 `.gitignore` 中忽略）
 - **任何情况下不把真实密码写进会入库的文件**，校验时必须检查
 
-### 测试策略（接 DB 的同一次改动必须处理）
+### 测试策略
 
-现有 `src/test/java/com/example/demo/DemoApplicationTests.java` 用 `@SpringBootTest`。**引入 DataSource 后，它会尝试连库；连不上就启动失败。**
+**已处理**（2026-12-02）：`DemoApplicationTests` 原为 `@SpringBootTest` + 空 `contextLoads()`，引入 DataSource 后会连库失败，现已改为 `@WebMvcTest(UserController.class)` + `@MockitoBean UserService` + 4 个 MockMvc 用例，不加载 DataSource / Flyway / MyBatis，不依赖本机 MySQL。
 
-必须同时处理，二选一：
+Boot 4 的注解包路径有变，照抄 Boot 3 的 import 会编译失败：
 
-- 改为 `@WebMvcTest` + `@MockitoBean`（不碰库，推荐给 Controller 层测试）
-- 或保留 `@SpringBootTest`，在 `src/test/resources/application.properties` 指向独立测试库 `minishop_test`，并让 Flyway 在测试前建表
+| 注解 | Boot 4 包路径 |
+|------|---------------|
+| `@WebMvcTest` | `org.springframework.boot.webmvc.test.autoconfigure`（不再是 `org.springframework.boot.test.autoconfigure.web.servlet`） |
+| `@AutoConfigureMockMvc` | 同上 |
+| `@MockitoBean` | `org.springframework.test.context.bean.override.mockito` |
 
-写完代码必须跑 `./mvnw -q test`，**不能只跑 `compile`**。
+后续新增需要连库的集成测试时，指向独立测试库 `minishop_test` 并让 Flyway 在测试前建表（建库需用户同意）。
+
+**持久层相关改动只跑 `./mvnw -q test` 不够** —— Web 层切片测试不加载 DataSource，连不上库也能全绿。必须真实启动一次确认迁移执行：
+
+```bash
+cd /Users/qianqianqian/myWork/java/minShop && ./mvnw -q -DskipTests package
+nohup java -jar target/litttle-0.0.1-SNAPSHOT.jar > /tmp/minishop-boot.log 2>&1 &
+# 等 "Started DemoApplication"，确认日志含 "Successfully applied N migrations"，curl 验完即 pkill
+```
+
+启动前确认 MySQL 在跑，不自行启停数据库服务。
 
 ---
 

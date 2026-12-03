@@ -82,14 +82,15 @@ tests/                                 # Playwright E2E 脚本
 
 > ⚠️ 本节描述的是**会随开发推进而变化的现状**。每次结构性变更（接入数据库、引入路由库等）完成后，必须按 skill `ms-knowledge-feedback` 回填本节和 core 架构文档，不要让它过期。
 
-两个代码仓库目前的状态：
+两个代码仓库目前的状态（截至 2026-12-02，MS-1-00 前后端对接基础设施落地后）：
 
-- 前端：仅 `src/main.tsx`、`src/App.tsx`、`src/App.css`，无路由、无状态管理、无请求层
-- 后端：有完整分层骨架（controller / service+impl / model{entity,dto,converter} / common{Result,BusinessException,GlobalExceptionHandler}），但**代码里还没接持久层**——`pom.xml` 只有 `spring-boot-starter-webmvc`，`UserServiceImpl` 用内存 `List.of(...)` mock 数据
-- 数据库本身**已就绪**（MySQL 8.4.11 运行中，`minishop` 库已建），缺的是后端代码侧的 MyBatis + Flyway 接入
+- 前端：已有请求层与类型（`src/services/http.ts` 封装 `fetch` + `Result` 解包、`src/services/user.ts`、`src/types/{api,user}.ts`），`vite.config.ts` 配了 `/api` → `localhost:8080` 代理。**仍无路由、无状态管理、无 UI 组件库**，`App.tsx` 还是脚手架欢迎页
+- 后端：分层骨架 + **持久层已接通**（MySQL 8.4.11 / MyBatis 4.0.1 / Flyway，`user` 表已建，`mapper/UserMapper` + `resources/mapper/UserMapper.xml`，内存 mock 已移除）。`GlobalExceptionHandler` 已覆盖框架级 404 / 405 / 400。端口显式固定 8080
+- `core/` 下四份架构文档已生成并已回填为现状
+- 前后端联调链路已实测打通（`GET /api/users` 经 Vite 代理取到数据库数据）
 
 因此：
-- `core/` 下的架构文档尚未生成，**首次开发前应由 `ms-product` 执行 `init`**；在真实代码落地前，init 产出的是「目标架构约定」而非「现状描述」，文档需明确标注这一点
-- 首个需求落地时，开发 agent 需要同时搭建基础设施（前端路由与请求层、后端 MyBatis + Flyway 接入），这属于预期内工作，但必须先在开发文档中写明骨架设计再动手
-- 后端接入持久层时，`UserServiceImpl` 的 mock 数据应一并替换为 Mapper 真实存取，不要让两套数据源共存
-- 持久层选型已定（MySQL + MyBatis 4.0.1 + Flyway），**不要再询问用户选型**
+- 新需求可以直接基于现有分层与请求层开发，**不需要再搭基础设施**
+- 前端首次用到路由 / 状态管理 / UI 库时仍需向用户确认选型
+- 持久层选型已定并落地（MySQL + MyBatis 4.0.1 + Flyway），**不要再询问用户选型**；新增表一律走 Flyway 新版本脚本，**已执行的脚本不可修改**
+- **后端持久层改动必须真实启动验证**：`./mvnw -q compile` 只验证依赖解析，`@WebMvcTest` 切片不加载 DataSource，两者全绿也不能证明数据库通了
