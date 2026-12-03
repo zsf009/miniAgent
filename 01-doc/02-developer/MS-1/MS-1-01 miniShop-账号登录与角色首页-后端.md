@@ -1,8 +1,9 @@
 # MS-1-01 miniShop-账号登录与角色首页 — 后端开发文档
 
 > 需求文档：`01-doc/01-requirements/MS-1/MS-1-01 miniShop-账号登录与角色首页.md`
+> 前端开发文档：`01-doc/02-developer/MS-1/MS-1-01 miniShop-账号登录与角色首页-前端.md`
 > 代码根：`/Users/qianqianqian/myWork/java/minShop`，包根 `com.example.demo`
-> 状态：**骨架**。本文定接口契约、文件清单、数据模型字段和业务规则，**具体实现方式由 `ms-developer-be` 决定**
+> 状态：**已落地**（2026-12-03）。接口契约与骨架完全一致，未做任何契约变更，前端无需调整。实测记录见第九章。
 
 ## 一、实现概述
 
@@ -15,33 +16,37 @@
 - 账号和密码作为迁移脚本的种子数据入库，不写在 Java 代码里
 - 摊位记录由老板首次保存时创建。这样「摊位信息未填写的老板不出现在列表里」天然成立，列表查询不需要额外过滤
 
+**落地结果：20 个新增文件，0 个已有文件被修改。** `pom.xml`、`application.properties`、`common/` 下三个类、`User` 相关代码全部未动。
+
 ## 二、改动文件清单
 
-路径相对 `/Users/qianqianqian/myWork/java/minShop`。层级遵循现有分层，不新增架构概念。
+路径相对 `/Users/qianqianqian/myWork/java/minShop`。全部为新增，层级遵循现有分层，未新增架构概念。
 
 | 文件路径 | 改动类型 | 说明 |
 |----------|----------|------|
-| `src/main/resources/db/migration/V3__*.sql` | 新增 | 建 `account`、`stall` 两张表。**`V1`/`V2` 已被 user 表占用，本期从 `V3` 起** |
-| `src/main/resources/db/migration/V4__*.sql` | 新增 | 5 个固定账号种子数据（DDL 与初始化数据分脚本） |
-| `src/main/java/com/example/demo/model/entity/Account.java` | 新增 | 账号实体 |
+| `src/main/resources/db/migration/V3__create_account_and_stall_table.sql` | 新增 | 建 `account`、`stall` 两张表 |
+| `src/main/resources/db/migration/V4__init_account_data.sql` | 新增 | 5 个固定账号种子数据（DDL 与初始化数据分脚本） |
+| `src/main/java/com/example/demo/model/entity/Account.java` | 新增 | 账号实体，含 `ROLE_OWNER`/`ROLE_CUSTOMER` 常量与 `isOwner()` |
 | `src/main/java/com/example/demo/model/entity/Stall.java` | 新增 | 摊位实体 |
 | `src/main/java/com/example/demo/model/dto/LoginRequest.java` | 新增 | 登录入参 |
-| `src/main/java/com/example/demo/model/dto/SessionDTO.java` | 新增 | 登录返回，**不含密码** |
+| `src/main/java/com/example/demo/model/dto/SessionDTO.java` | 新增 | 登录返回，不含密码 |
 | `src/main/java/com/example/demo/model/dto/StallDTO.java` | 新增 | 摊位对外结构 |
 | `src/main/java/com/example/demo/model/dto/StallSaveRequest.java` | 新增 | 保存摊位入参 |
-| `src/main/java/com/example/demo/model/converter/AccountConverter.java` | 新增 | `Account` → `SessionDTO`，负责剔除密码 |
+| `src/main/java/com/example/demo/model/converter/AccountConverter.java` | 新增 | `Account` → `SessionDTO`，剔除密码。无 `toEntity`（账号是种子数据，无外部构造场景） |
 | `src/main/java/com/example/demo/model/converter/StallConverter.java` | 新增 | `Stall` ↔ `StallDTO` |
-| `src/main/java/com/example/demo/mapper/AccountMapper.java` | 新增 | 账号存取 |
-| `src/main/java/com/example/demo/mapper/StallMapper.java` | 新增 | 摊位存取 |
+| `src/main/java/com/example/demo/mapper/AccountMapper.java` | 新增 | `selectByAccountName` / `selectById` |
+| `src/main/java/com/example/demo/mapper/StallMapper.java` | 新增 | `selectAllOrderByUpdatedAtDesc` / `selectByOwnerId` / `upsert` |
 | `src/main/resources/mapper/AccountMapper.xml` | 新增 | SQL |
 | `src/main/resources/mapper/StallMapper.xml` | 新增 | SQL |
-| `src/main/java/com/example/demo/service/AuthService.java` + `impl/AuthServiceImpl.java` | 新增 | 登录业务 |
-| `src/main/java/com/example/demo/service/StallService.java` + `impl/StallServiceImpl.java` | 新增 | 摊位业务 |
+| `src/main/java/com/example/demo/service/AuthService.java` | 新增 | 登录业务接口 |
+| `src/main/java/com/example/demo/service/impl/AuthServiceImpl.java` | 新增 | 登录业务实现 |
+| `src/main/java/com/example/demo/service/StallService.java` | 新增 | 摊位业务接口 |
+| `src/main/java/com/example/demo/service/impl/StallServiceImpl.java` | 新增 | 摊位业务实现 |
 | `src/main/java/com/example/demo/controller/SessionController.java` | 新增 | `POST /api/sessions` |
-| `src/main/java/com/example/demo/controller/StallController.java` | 新增 | 摊位相关路径 |
-| `01-doc/02-developer/MS-1/sql/` | 新增 | 迁移脚本写完后，评审稿副本同步到此处（内容与实际脚本逐字一致） |
+| `src/main/java/com/example/demo/controller/StallController.java` | 新增 | `/api/stalls` 与 `/api/owners/{ownerId}/stall` |
+| `01-doc/02-developer/MS-1/sql/V3__*.sql`、`V4__*.sql` | 新增 | 评审稿副本，`diff -r` 确认与实际脚本逐字一致 |
 
-不改动：`pom.xml`、`application.properties`、`common/` 下三个类、`User` 相关代码。
+**未改动**（与骨架约定一致）：`pom.xml`、`application.properties`、`common/` 下三个类、`User` 相关全部代码、`DemoApplicationTests`。
 
 ## 三、接口契约
 
@@ -133,32 +138,47 @@
 
 ## 四、数据模型
 
-### 4.1 `account` 表字段
+### 4.1 `account` 表（实际落地）
 
-| 字段 | 业务含义 | 约束 |
-|------|----------|------|
-| 主键 | 账号唯一标识 | — |
-| 账号名 | 登录用账号 | **唯一** |
-| 密码 | 登录密码 | 本期明文，见第六章安全 |
-| 角色 | `OWNER` / `CUSTOMER` | 非空 |
-| 创建时间 / 更新时间 | — | — |
+| 列 | 类型 | 约束 | 说明 |
+|----|------|------|------|
+| `id` | `BIGINT UNSIGNED` | PK, AUTO_INCREMENT | 账号 ID |
+| `account_name` | `VARCHAR(50)` | NOT NULL, UNIQUE(`uk_account_name`) | 登录账号名 |
+| `password` | `VARCHAR(100)` | NOT NULL | 本期明文，见第六章安全 |
+| `role` | `VARCHAR(16)` | NOT NULL | `OWNER` / `CUSTOMER`，取值含义写进列 COMMENT |
+| `created_at` | `DATETIME(3)` | NOT NULL DEFAULT CURRENT_TIMESTAMP(3) | |
+| `updated_at` | `DATETIME(3)` | NOT NULL, ON UPDATE CURRENT_TIMESTAMP(3) | |
 
-### 4.2 `stall` 表字段
+### 4.2 `stall` 表（实际落地）
 
-| 字段 | 业务含义 | 约束 |
-|------|----------|------|
-| 主键 | 摊位唯一标识 | — |
-| 摊主 ID | 关联 `account` 主键 | **唯一**（一个老板只能有一个摊位，靠唯一约束兜住并发重复插入） |
-| 摊位名称 | 消费者看到的招牌名 | 1–20 字，**允许重复**，不查重 |
-| 主营业务 | 摊位卖什么 | 1–20 字 |
-| 创建时间 / 更新时间 | — | 更新时间支撑列表倒序，建议加索引 |
+| 列 | 类型 | 约束 | 说明 |
+|----|------|------|------|
+| `id` | `BIGINT UNSIGNED` | PK, AUTO_INCREMENT | 摊位 ID |
+| `owner_id` | `BIGINT UNSIGNED` | NOT NULL, UNIQUE(`uk_stall_owner`) | 关联 `account.id`，唯一约束保证一个老板一个摊位 |
+| `stall_name` | `VARCHAR(20)` | NOT NULL | 允许重复，不查重 |
+| `main_business` | `VARCHAR(20)` | NOT NULL | |
+| `created_at` | `DATETIME(3)` | NOT NULL DEFAULT CURRENT_TIMESTAMP(3) | |
+| `updated_at` | `DATETIME(3)` | NOT NULL, ON UPDATE CURRENT_TIMESTAMP(3), KEY(`idx_stall_updated_at`) | 列表倒序依赖 |
 
-- 列名用下划线，靠全局 `map-underscore-to-camel-case` 映射到驼峰字段
-- `stall` 表初始无数据
-- 不建物理外键，关联由业务层保证
-- 字段类型、索引、建表语句细节由 `ms-developer-be` 按 core 文档的表设计约定决定
+两表均 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`，表与列都有 COMMENT，不建物理外键。
 
-### 4.3 DTO 字段
+`stall` 表初始无数据，记录在老板首次保存时创建，因此表中存在的摊位信息必然完整。
+
+#### 三处实现决策（骨架把细节交由本 Agent 决定，这里记录依据）
+
+**① 时间字段用 `DATETIME(3)` 而非 core 文档约定的 `DATETIME`**
+
+摊位列表按 `updated_at` 倒序。秒级精度下，两次相邻的人工保存可能落在同一秒，排序会不稳定，而需求测试要点明确要求「先 boss1 保存、再 boss2 保存，boss2 排在前」。毫秒精度消除了这个 flaky 点。已回填 core 文档。
+
+**② 列名 `account_name` 而 DTO 字段叫 `account`**
+
+骨架定的对外字段名是 `account`，但在 `account` 表里再放一个 `account` 列读起来混乱。列名取 `account_name`，Entity 字段 `accountName`，由 `AccountConverter` 完成到 DTO 的 `account` 的映射 —— 这正是 Converter 该承担的职责。**对外契约不受影响。**
+
+**③ 排序加次级键 `id DESC`**
+
+`ORDER BY updated_at DESC, id DESC`。`DATETIME(3)` 仍可能在同一毫秒内重复，次级键保证顺序稳定。
+
+### 4.3 DTO 字段（与前端逐字段一致）
 
 | DTO | 字段 |
 |-----|------|
@@ -167,7 +187,9 @@
 | `StallSaveRequest` | `stallName`、`mainBusiness` |
 | `StallDTO` | `id`、`ownerId`、`stallName`、`mainBusiness`、`updatedAt` |
 
-> **`SessionDTO` 和 `StallDTO` 都不含密码字段。** 密码在 Converter 层就被剔除，不依赖序列化配置。
+> **`SessionDTO` 和 `StallDTO` 都不含密码字段。** 密码在 Converter 层就被剔除，不依赖序列化配置。已实测响应体中不出现 `password` 字段。
+
+`updatedAt` 实测序列化为 ISO-8601 字符串（如 `"2026-12-03T09:33:27.507"`），与前端 `string` 类型声明一致。Spring Boot 4 默认即此格式，无需额外配置 Jackson。
 
 ## 五、业务规则要点
 
@@ -224,10 +246,124 @@
 | 列表分页 | **不分页**（刻意例外） | 固定账号最多 3 条，须在 Service Javadoc 注明后续改分页 |
 | 密码取值 | `123456` | 已在需求文档确定 |
 
-以上三项如有异议请在开发前提出。
+以上三项落地时全部照此执行，未变更。`StallService.listAll()` 的 Javadoc 已写明不分页是刻意例外、不可沿用、以及后续改造时机。
 
-## 八、变更记录
+## 八、实现要点
+
+### 8.1 登录校验顺序（代码即此顺序，不可调换）
+
+`AuthServiceImpl.login()` 中依次校验：账号非空 → 密码非空 → 角色非空 → 角色合法 → **账号密码匹配** → 角色匹配。
+
+账号密码必须先于角色校验。颠倒后，用错密码配错角色时会提示「请切换角色」，等于告知该账号存在。
+
+账号不存在与密码错误共用常量 `CREDENTIAL_ERROR = "账号或密码错误"`，由同一个 `if` 分支抛出，从代码结构上保证两种情况文案完全一致，而不是靠两处字符串写得一样。
+
+日志只记 `account`，**密码不进任何级别的日志**。
+
+### 8.2 摊位 upsert 的原子性
+
+`StallMapper.upsert` 用单条 `INSERT ... ON DUPLICATE KEY UPDATE`，靠 `uk_stall_owner` 唯一约束兜住并发重复插入，避免「先查再写」两步操作的竞态。
+
+```sql
+INSERT INTO `stall` (owner_id, stall_name, main_business)
+VALUES (#{ownerId}, #{stallName}, #{mainBusiness}) AS new
+ON DUPLICATE KEY UPDATE
+  stall_name = new.stall_name,
+  main_business = new.main_business,
+  updated_at = CURRENT_TIMESTAMP(3)
+```
+
+两个细节：
+
+- **`AS new` 是 MySQL 8.0.19+ 的行别名语法**，替代已弃用的 `VALUES()` 函数。MySQL 8.4 下实测可用
+- **`updated_at` 显式赋值**，不依赖列的 `ON UPDATE CURRENT_TIMESTAMP`。若只靠后者，保存与原值完全相同的内容时 MySQL 认为行未变化、不会刷新时间戳，而需求要求「每次保存都更新最近更新时间」。实测已验证相同内容重复保存也会刷新（见 9.4）
+
+> ⚠️ **已知现象：`stall.id` 会跳号。** InnoDB 对 `ON DUPLICATE KEY UPDATE` 即使走更新分支也会预先分配自增值。实测 boss1 连续保存 3 次后，boss2 首次保存拿到的 `id` 是 4 而非 2。这是 MySQL 固有行为，不影响功能（`id` 仅作主键，对外展示与排序都不依赖它连续），记录在此以免后续被误判为 bug。
+
+### 8.3 保存后重新读库
+
+`save()` 在 `upsert` 之后重新 `selectByOwnerId` 并返回，不用入参拼对象。原因是 `updatedAt` 必须是数据库里的真实值，前端列表排序依赖它。
+
+读不到时抛 `IllegalStateException`（而非 `BusinessException`）—— 刚写入却查不到属于不应发生的状态，应当作系统异常走 500 并记录堆栈，不该伪装成业务错误给用户看。
+
+### 8.4 身份校验的能力边界
+
+`StallServiceImpl.requireOwner()` 校验三件事：`ownerId` 合法、账号存在、角色是老板。
+
+**它校验不了「请求者是不是这个账号」。** 本期身份完全由客户端在路径里传入，服务端无认证。这一限制在 `StallController` 类注释和 `requireOwner` 方法注释中都已写明。详见第六章安全表。
+
+## 九、实测记录（2026-12-03）
+
+### 9.1 构建与迁移
+
+| 项 | 结果 |
+|----|------|
+| `./mvnw -q compile` | ✅ exit 0 |
+| `./mvnw test` | ✅ `Tests run: 4, Failures: 0, Errors: 0`（MS-1-00 的 Web 层用例，未受影响） |
+| Flyway 迁移 | ✅ `Migrating to version "3 - create account and stall table"` → `"4 - init account data"` → `Successfully applied 2 migrations, now at version v4` |
+| 重启后 Flyway | ✅ `Successfully validated 4 migrations` + `Schema minishop is up to date. No migration necessary.` 不重复执行 |
+| SQL 评审稿一致性 | ✅ `diff -r` 与 `db/migration/` 逐字一致 |
+| 全程日志 ERROR 数 | ✅ 0 |
+
+### 9.2 登录接口（`POST /api/sessions`）
+
+| 场景 | 实际响应 |
+|------|----------|
+| boss1 + OWNER | `{"code":200,"data":{"accountId":1,"account":"boss1","role":"OWNER"}}` |
+| user1 + CUSTOMER | `{"code":200,"data":{"accountId":4,"account":"user1","role":"CUSTOMER"}}` |
+| 账号不存在 | `{"code":400,"message":"账号或密码错误"}` |
+| 密码错误 | `{"code":400,"message":"账号或密码错误"}` ← **与上一行完全一致** |
+| boss1 + CUSTOMER | `{"code":400,"message":"该账号是老板账号，请切换到老板登录"}` |
+| user1 + OWNER | `{"code":400,"message":"该账号是消费者账号，请切换到消费者登录"}` |
+| 账号空 / 纯空格 | `{"code":400,"message":"账号不能为空"}` |
+| 密码空 | `{"code":400,"message":"密码不能为空"}` |
+| 角色空 | `{"code":400,"message":"角色不能为空"}` |
+| 角色传 `ADMIN` | `{"code":400,"message":"角色参数不合法"}` |
+| 账号 `"  boss1  "` | ✅ 登录成功（去首尾空格生效） |
+| 密码 `" 123456 "` | ✅ 登录失败（密码不去空格，符合需求） |
+| 响应体含 `password` | ✅ 零次出现 |
+
+### 9.3 摊位接口
+
+| 场景 | 实际响应 |
+|------|----------|
+| `GET /api/stalls` 初始 | `{"code":200,"data":[]}` ← 空数组而非 null |
+| `GET /api/owners/1/stall` 未填写 | `{"code":200,"data":null}` ← 200 而非 404 |
+| 名称空 / 纯空格 | `{"code":400,"message":"请填写摊位名称"}` |
+| 主营业务空 | `{"code":400,"message":"请填写主营业务"}` |
+| 名称 21 字 | `{"code":400,"message":"摊位名称不能超过 20 个字"}` |
+| 主营业务 21 字 | `{"code":400,"message":"主营业务不能超过 20 个字"}` |
+| 名称 1 字 / 20 字 | ✅ 均保存成功（边界包含） |
+| 保存 `"  老张煎饼  "` | ✅ 入库为 `老张煎饼`，去空格生效 |
+| 消费者账号查 / 存摊位 | `{"code":400,"message":"该账号不是老板账号"}` |
+| `ownerId=99`（不存在） | `{"code":404,"message":"账号不存在"}`，id 只进 `log.warn` |
+| `ownerId=0` | `{"code":400,"message":"摊主 ID 不合法"}` |
+| `ownerId=abc` | `{"code":400,"message":"请求参数格式不正确"}`（MS-1-00 的类型转换 handler 接住） |
+
+### 9.4 需求关键行为
+
+| 需求要点 | 验证结果 |
+|----------|----------|
+| 列表按更新时间倒序 | ✅ boss1 先存、boss2 后存 → boss2 在前；boss1 再改 → boss1 回到最前 |
+| **每次保存都刷新更新时间** | ✅ 保存完全相同的内容，`updatedAt` 从 `09:33:26.338` 变为 `09:33:27.507` |
+| 未填写的老板不进列表 | ✅ boss3 从未保存，列表只有 2 条，库中 `stall` 也只有 2 行 |
+| 老板只能看到自己的摊位 | ✅ boss1→老张煎饼、boss2→李记麻辣烫、boss3→未填写 |
+| 重复保存不产生重复摊位 | ✅ boss1 保存 5 次，`stall` 表始终 1 行（`uk_stall_owner` + upsert 生效） |
+| 重启后数据不丢 | ✅ 重启后摊位 2 条仍在，登录仍可用 |
+| `updatedAt` 序列化格式 | ✅ ISO-8601 字符串 `"2026-12-03T09:33:27.507"`，与前端 `string` 类型一致 |
+
+### 9.5 验证后的数据状态
+
+验证产生的摊位数据**已清空**（`DELETE FROM stall`），`account` 表 5 条种子数据保留。当前库状态等同于迁移刚完成，给测试留干净起点：
+
+| 表 | 行数 |
+|----|------|
+| `account` | 5（boss1-3 / user1-2） |
+| `stall` | 0 |
+
+## 十、变更记录
 
 | 日期 | 改动内容 |
 |------|----------|
 | 2026-12-02 | 初始版本，基于需求文档生成骨架 |
+| 2026-12-03 | **落地完成**：20 个新增文件，0 个已有文件被修改，接口契约与骨架零偏差。回填实际表结构（时间字段用 `DATETIME(3)`、列名 `account_name`、排序加次级键 `id DESC` 三处决策及依据）、实现要点（登录校验顺序、upsert 原子性与 `AS new` 语法、`id` 跳号现象、保存后重读库、身份校验边界）、第九章完整实测记录 |
