@@ -41,8 +41,47 @@ com.example.demo
 | 路由规范 | `@RequestMapping("/api/<资源复数>")` + `@GetMapping`/`@PostMapping`/`@PutMapping`/`@DeleteMapping`，路径参数用 `@PathVariable` |
 | 日志 | `private static final Logger log = LoggerFactory.getLogger(Xxx.class);`，业务异常 `log.warn`，系统异常 `log.error` |
 | 无 Lombok | 当前未引入，手写 getter/setter 和构造器；要引入先问用户 |
-| 注释 | 中文 Javadoc，说清职责与边界，不写废话注释 |
+| 注释 | 中文 Javadoc。**用户是后端新手，注释按下方「注释详细度要求」写，不是可选项** |
 | 缩进 | `.java` 用 4 空格；`pom.xml` 保持 tab（与现有文件一致） |
+
+### 注释详细度要求（硬性，用户明确要求）
+
+用户是后端新手。**每个 `.java` 文件顶部必须有详细的文件级说明**，不能只写一句"XX 的 Controller"。
+
+文件头注释按需包含这些部分（用 `====` 分隔线分段，便于阅读）：
+
+| 部分 | 内容 |
+|------|------|
+| 这个文件做什么 | 用途，一两句话说清，必要时列出它提供的接口/能力清单 |
+| 它在链路中的位置 | 涉及框架机制时画 ASCII 流程图，说明请求/数据怎么流到这里、又流去哪 |
+| 技术与方案 | 用了什么技术、为什么选它、有哪些候选被否决及理由 |
+| 语法解释 | **高度封装或配置性的代码必须解释语法**，见下 |
+| 职责边界 | 这个类不做什么，以及为什么不做 |
+| 已知限制 | 方案的固有代价，明确标注"不是 bug" |
+| 维护提示 | 以后改这里要注意什么 |
+
+**需要解释语法的典型场景**（新手最容易卡住的地方）：
+
+- 注解的作用与等价展开（`@RestController` = `@Controller` + `@ResponseBody`）
+- 框架回调机制（拦截器三个方法的时机、`WebMvcConfigurer` 的 default 方法为何不用全实现）
+- 依赖注入是怎么发生的（谁创建实例、谁传进来）
+- 泛型嵌套的实际 JSON 形态（`Result<List<XxxDTO>>` 对应什么结构）
+- 容易踩的包名差异（`jakarta.servlet` 而非 `javax.servlet`）
+- 为什么用 A 不用 B（`request.setAttribute` 而非成员变量，因为单例并发会串号）
+- 不可变对象、`static final` 常量、`final class` 的目的
+- 异常捕获顺序（子类异常必须写在父类前）
+
+方法级 Javadoc 仍需写清参数语义、返回值、抛出的异常与错误码。
+
+反面例子（不要这样写）：
+
+```java
+/** 用户 Controller */          // ← 等于没说
+/** 保存摊位 */                  // ← 没说校验规则、没说返回什么、没说抛什么
+```
+
+参考范本：`security/JwtService.java`、`security/JwtAuthInterceptor.java`、
+`config/WebMvcConfig.java`、`controller/StallController.java`（2026-12-03 按此标准重写）。
 
 ### 校验命令
 

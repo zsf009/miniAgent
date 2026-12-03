@@ -180,7 +180,15 @@ public class SessionController {
 
 多依赖同理，全部进构造器（`StallServiceImpl` 注入 `StallMapper` + `AccountMapper`）。
 
-日志用 SLF4J `LoggerFactory.getLogger(当前类.class)`，由 starter 传递依赖，pom 未显式声明。`GlobalExceptionHandler`、`AuthServiceImpl`、`StallServiceImpl` 都已声明 logger；业务异常用 `log.warn`，系统异常用 `log.error` + 堆栈。入参值等技术细节记日志、不进 `Result.message`。**密码不进任何级别的日志。**
+日志用 SLF4J `LoggerFactory.getLogger(当前类.class)`，由 starter 传递依赖，pom 未显式声明。`GlobalExceptionHandler`、`AuthServiceImpl`、`StallServiceImpl`、`JwtService` 都已声明 logger；业务异常用 `log.warn`，系统异常用 `log.error` + 堆栈。入参值等技术细节记日志、不进 `Result.message`。**密码与 token 不进任何级别的日志。**
+
+### 注释详细度要求（硬性）
+
+**用户是后端新手**，每个 `.java` 文件顶部必须有详细的文件级说明：用途、在请求链路中的位置（涉及框架机制时画 ASCII 图）、技术选型与被否决的候选、职责边界、已知限制、维护提示。
+
+**高度封装或配置性的代码必须附语法解释** —— 注解的等价展开、框架回调时机、依赖注入如何发生、泛型对应的 JSON 形态、易踩的包名差异（`jakarta` vs `javax`）、异常捕获顺序等。
+
+完整清单与反面例子见 skill `ms-coding-standards`。参考范本：`security/JwtService.java`、`security/JwtAuthInterceptor.java`、`config/WebMvcConfig.java`、`controller/StallController.java`。
 
 ## 六、现有接口清单 [现状]
 

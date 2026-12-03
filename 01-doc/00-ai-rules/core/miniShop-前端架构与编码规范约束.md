@@ -58,7 +58,7 @@
 | `src/types/api.ts` | `Result<T>` 类型 + code 语义表 |
 | `src/types/auth.ts` | `Role` / `LoginRequest` / `Session` |
 | `src/types/stall.ts` | `Stall` / `StallSaveRequest` |
-| `src/utils/session.ts` | 登录态读写清除 + `homePathOf()`，基于 `localStorage` |
+| `src/utils/session.ts` | 登录态（含 JWT token）读写清除 + `readToken()` + 登录失效原因的读写 + `homePathOf()`，基于 `localStorage` / `sessionStorage` |
 | `src/styles/theme.css` | B 站蓝/粉主题变量（见第十一章） |
 | `src/vite-env.d.ts` | `vite/client` 引用 + `VITE_API_BASE_URL` 类型声明 |
 | `src/index.css` | 移动端全局基座 |
@@ -187,6 +187,7 @@ export interface Result<T> {
 | `request<T>(method, path, options?)` | 函数 | 核心实现，返回已解包的 `data` |
 | `http` | 对象 | `get` / `post` / `put` / `del` 四个薄封装 |
 | `ApiError` | class | `code !== 200`，带 `code` 与后端 `message` |
+| `UnauthorizedError` | class | `code === 401`，继承 `ApiError`。登录态失效 |
 | `NetworkError` | class | 请求未到达、超时、响应非 `Result` 结构 |
 | `RequestOptions` | interface | `params?` / `body?` / `signal?` / `timeout?` |
 
@@ -198,6 +199,8 @@ export interface Result<T> {
 4. 基地址 `import.meta.env.VITE_API_BASE_URL ?? ''`，开发期为空走代理
 5. `params` 中 `null` / `undefined` 的键自动忽略
 6. 接口函数按资源拆到 `src/services/<资源>.ts`，返回明确 TS 类型；组件内禁止直接 `fetch`
+7. **所有请求统一附带 `Authorization: Bearer <token>`**（token 取自 `utils/session.ts`）。白名单路径带了也无害，逐个判断要不要带反而容易漏
+8. **`code === 401` 由请求层统一处理**：清本地登录态 + 把失效原因写入 `sessionStorage` + `location.replace('/login')` + 抛 `UnauthorizedError`。页面不各自处理 401
 
 ## 八、`/api` 代理配置 [现状]
 
@@ -240,7 +243,8 @@ export default defineConfig({
 | 移动端样式基座 | ❌ 仍是桌面脚手架（`#root` 固定 1126px） | 主色定稿后重写，见 11.5 |
 | 状态管理 | ❌ 仅组件内 `useState` | 是否需要全局状态方案 |
 | 路径别名 | ❌ `paths` 未配置 | 是否加 `@/` |
-| 全局错误提示 | ❌ 由调用方 catch | 是否用 antd-mobile `Toast` 统一封装 |
+| 鉴权 | ✅ JWT，请求层统一带 token 并处理 401（见第十二章） | — |
+| 全局错误提示 | ❌ 由调用方 catch（401 已统一处理） | 是否用 antd-mobile `Toast` 统一封装 |
 | 测试框架 | ❌ 无 Vitest / Testing Library | — |
 | 自定义样式方案 | ❌ 未使用 | CSS Modules（Vite 内置）还是 Tailwind |
 
@@ -334,12 +338,35 @@ antd-mobile 的 `module` 指向 `es/index.js` 且 `sideEffects` 配置完整，*
 | 暗色模式 | `index.css` 带脚手架 `prefers-color-scheme` 暗色变量 | 确认是否保留 |
 | `<title>` | `my-app` | H5 中用户可见，待确认改名 |
 
-## 十二、变更记录
+## 十二、鉴权方案 [现状 · 2026-12-03]
+
+后端采用 **JWT（jjwt 0.13.0，不引入 Spring Security）**，有效期 **3 天**，服务端不保存会话状态。完整契约见 `01-doc/02-developer/MS-1/MS-1-00 miniShop-前后端对接基础设施-后端.md` 第七章。
+
+前端侧要点：
+
+| 项 | 做法 |
+|----|------|
+| token 存储 | `localStorage`，与登录态同一条记录（`minishop.session`） |
+| 携带方式 | 请求层统一加 `Authorization: Bearer <token>` |
+| 免 token 路径 | `/api/sessions`（登录本身）、`/api/stalls`（摊位列表对消费者公开） |
+| 401 处理 | 请求层统一清登录态 + 跳 `/login` + 显示失效原因 |
+| 过期判断 | **不在前端解析 token 的 `exp`** —— 前端解析结果不可信，真正校验在后端 |
+
+三个固有限制（无状态方案的代价，与需求文档有差异但经用户确认）：
+
+1. token 无法主动吊销，"退出登录"只是客户端丢掉 token，服务端这枚 token 到期前仍有效
+2. 改密码 / 改角色不会使已签发的 token 失效（token 里的 role 是签发时快照）
+3. 密钥泄露即全面失守；默认密钥仅供本机开发，任何对外环境必须用 `JWT_SECRET` 覆盖
+
+> 身份不再由前端传递。MS-1-01 初版把 `accountId` 放在 URL 路径里由后端信任（改个数字就能操作别人的摊位），该缺口已由 JWT 修复。
+
+## 十三、变更记录
 
 | 日期 | 改动内容 |
 |------|----------|
 | 2026-12-02 | 初始版本，基于 miniShop-web 代码分析生成 |
 | 2026-12-02 | MS-1-00 回填：第二章文件清单补 services/types/vite-env；第五章目录结构（`api/` 改为 `services/`）、第七章请求层、第八章代理、第九章能力表由「待落地」改为现状 |
+| 2026-12-03 | **接入 JWT**：第七章请求层补 `UnauthorizedError`、统一带 `Authorization` 头与 401 统一处理两条约定；第二章 `session.ts` 职责更新；新增第十二章「鉴权方案」（原十二章变更记录顺延为十三）；第九章能力表补鉴权一行 |
 | 2026-12-03 | MS-1-01 落地后回填：第二章文件清单、第五章目录结构改为现状（pages/router/utils/styles 已建）；第八章示例路径不再用已删除的 `/api/users`；第九章能力表更新类型定义文件 |
 | 2026-12-02 | 移动端 UI 基建：确认形态为移动端 H5、包管理器 yarn 1；装入 antd-mobile 5.43.0 + react-router 7.18.7；新增第十一章（含 React 19 兼容层实测结论、主题变量、按需加载、写法约束、待重写的样式基座）；补 Node 20.20.2 的环境约束 |
 | 2026-12-02 | 第六章补齐 skill `ms-coding-standards` 中的约定：React 19 不用 `forwardRef`、禁止 `any`、样式方案需确认、金额不用浮点；第十章改为选型状态表（请求库已定为原生 fetch，路由库仍未定） |

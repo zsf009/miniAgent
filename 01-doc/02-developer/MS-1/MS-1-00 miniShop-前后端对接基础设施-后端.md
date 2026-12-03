@@ -309,10 +309,149 @@ Mapper 只做存取，返回 Entity，不返回 DTO、不含业务逻辑。Contr
 
 两者的来源都是 core 文档 / skill 中「依赖树解析通过」就下结论的配置模板 —— **解析通过不等于运行时生效**。已按 skill `ms-knowledge-feedback` 回填。
 
-## 七、变更记录
+## 七、鉴权方案：JWT [2026-12-03 落地]
+
+> 本章回应前端 MS-1-00 文档第四章 **P2-2「登录 / 鉴权方案由后端先定」**。
+> 方案与 3 天有效期由用户指定；**这是技术方案，不是需求调整**，需求文档不动。
+
+### 7.1 为什么换掉原方案
+
+MS-1-01 原本的做法是：登录返回 `accountId`，前端存本地，调摊位接口时作为路径参数 `/api/owners/{ownerId}/stall` 传回。**服务端完全信任这个数字**，改一下 URL 就能读写别人的摊位。这是当时记录的「本期最大安全缺口」。
+
+JWT 把身份放进**服务端签名**的 token 里，客户端改不动。已实测：把 token 里的 `sub` 从 `1` 改成 `2` 再请求，返回 `401`，签名校验直接拦下。
+
+### 7.2 技术选型
+
+| 项 | 选择 | 理由 |
+|----|------|------|
+| 库 | `io.jsonwebtoken:jjwt` **0.13.0**（api + impl + jackson） | Boot 4 BOM 不托管，必须显式写版本 |
+| **不引入** Spring Security | — | 本期只需「签发 + 校验」。引入它会带来整条过滤器链与配置体系并影响所有现有接口，不值得 |
+| 算法 | HMAC，**由密钥长度自动决定** | jjwt 的 `signWith(key)` 按密钥强度自动选（≥64 字节→HS512，≥48→HS384，≥32→HS256）。当前默认密钥 56 字节，**实际签发 HS384** |
+| 有效期 | **3 天** | 用户指定 |
+| 会话存储 | 无 | 服务端不保存任何会话状态 |
+
+验签走 `verifyWith(key)`，用服务端密钥强制校验，**不盲信 token header 里的 `alg`**（盲信 alg 是 JWT 的经典漏洞）。
+
+### 7.3 新增文件与包
+
+| 文件 | 职责 |
+|------|------|
+| `security/JwtService.java` | 签发与校验 token，`@Component` |
+| `security/AccountPrincipal.java` | 当前请求的登录身份（accountId / account / role），内容来自已验签 token 故可信 |
+| `security/JwtAuthInterceptor.java` | `HandlerInterceptor`，解析 `Authorization` 头并把身份放入 request attribute |
+| `config/WebMvcConfig.java` | **项目第一个 `@Configuration` 类**，注册拦截器并划定拦截范围 |
+
+`security/` 与 `config/` 都是新增包。
+
+Controller 取身份用 Spring 内置的 `@RequestAttribute(AccountPrincipal.ATTR)`，**没有自定义注解和 ArgumentResolver** —— 少两个文件，少两个概念。
+
+### 7.4 拦截范围：白名单之外全拦
+
+```java
+registry.addInterceptor(jwtAuthInterceptor)
+        .addPathPatterns("/api/**")
+        .excludePathPatterns("/api/sessions", "/api/stalls");
+```
+
+采用「拦 `/api/**` 再排除少数公开路径」，而不是逐个列出需要鉴权的路径。后者在新增接口时容易漏配，**漏配的后果是接口裸奔**；白名单漏配只会让接口多要一个 token，错误方向更安全。
+
+两个白名单路径的理由：
+
+- `/api/sessions` —— 登录接口本身不能要 token，否则没法登录
+- `/api/stalls` —— 摊位列表对消费者公开。需求「附近摊位发现」明确会改成免登录浏览，这里提前不设门槛，免得届时又改鉴权配置
+
+`/hello` 不在 `/api` 下，不受拦截。
+
+### 7.5 契约变更（破坏性，前端必须同步）
+
+| 接口 | 改动前 | 改动后 |
+|------|--------|--------|
+| `POST /api/sessions` | `data` = `{accountId, account, role}` | **多一个 `token`** |
+| 查/存自己的摊位 | `GET`/`PUT /api/owners/{ownerId}/stall`，身份在**路径里** | **`GET`/`PUT /api/stalls/mine`**，身份从 `Authorization: Bearer <token>` 取 |
+| `GET /api/stalls` | — | 无变化（仍免登录） |
+| 错误码 | 200/400/404/405/500 | **新增 401** |
+
+`StallController` 现在类上有 `@RequestMapping("/api/stalls")`（三个接口同前缀），不再承载 `/api/owners/**`。
+
+`accountId` 与 `account` 仍在登录响应里，供前端展示与路由判断，**但服务端不再从客户端接收身份**。
+
+#### 401 的两种 message
+
+| message | 场景 | 前端处理建议 |
+|---------|------|--------------|
+| `请先登录` | 缺 `Authorization` 头、格式不对、`Bearer ` 后为空、签名无效、结构损坏 | 跳登录页 |
+| `登录已过期，请重新登录` | token 的 `exp` 已过 | 跳登录页并提示 |
+
+具体技术原因（签名不符 / 结构损坏）只进日志，不进 `message`。
+
+### 7.6 配置
+
+```properties
+minishop.jwt.secret=${JWT_SECRET:minishop-local-dev-only-secret-change-it-in-any-real-env}
+minishop.jwt.ttl-days=${JWT_TTL_DAYS:3}
+```
+
+- 密钥**启动期校验长度**，不足 32 字节直接启动失败（已实测：传 8 字节密钥启动抛 `IllegalStateException`）。不等到第一次登录才暴露
+- 默认值仅供本机开发。**任何对外环境必须用 `JWT_SECRET` 覆盖** —— 密钥泄露等于任何人都能伪造任意身份
+- 有效期可用 `JWT_TTL_DAYS` 覆盖，便于联调时调短验证过期行为
+
+### 7.7 三个固有限制（无状态方案的代价）
+
+1. **token 无法主动吊销。** 「退出登录」只是客户端丢掉 token，**服务端这枚 token 在到期前仍然有效**。要做到退出即失效需要黑名单（Redis 或库表），那会抵消无状态的收益，本期不做。
+2. **改密码 / 改角色不会使已签发的 token 失效。** token 里的 `role` 是签发时的快照。本期账号固定不可改，暂不触发；将来支持改角色时必须一并处理。
+3. **密钥泄露即全面失守。** 见 7.6。
+
+> ⚠️ 与需求文档的差异（如实记录，不改需求）：需求 MS-1-01 第二章写「本期不设置登录有效期，不会自动过期」「登录状态只有两种失效途径：主动退出或清除浏览器数据」。实际实现是 **3 天后自动失效**，且**主动退出在服务端层面不成立**（只在客户端成立）。经用户确认按技术方案执行。
+
+### 7.8 payload 内容（Base64 明文可读，不是加密）
+
+实测签发结果：
+
+```json
+{"sub":"1","account":"boss1","role":"OWNER","iat":1796279692,"exp":1796538892}
+```
+
+只放身份识别必需的三项。**JWT 的 payload 只是 Base64 编码，任何人都能解开读取**，因此不放密码、不放任何敏感信息。已实测 payload 中无 `password` 字段。
+
+### 7.9 实测记录（2026-12-03）
+
+| 项 | 结果 |
+|----|------|
+| `./mvnw -q clean compile` | ✅ |
+| `./mvnw test` | ✅ `Tests run: 8, Failures: 0, Errors: 0`（6 → 8，新增 token 与 401 用例） |
+| 依赖解析 | ✅ `jjwt-api/impl/jackson:0.13.0`，无冲突 |
+| 登录签发 token | ✅ 3 天有效期，payload 无敏感信息 |
+| 带有效 token 查/存摊位 | ✅ 身份取自 token，功能与改动前一致 |
+| 缺 `Authorization` 头 | ✅ `{"code":401,"message":"请先登录"}` |
+| 头格式错 / `Bearer ` 后为空 | ✅ 同上 |
+| 签名被篡改 / 乱码 token | ✅ 同上 |
+| **伪造 `sub=2` 冒充 boss2** | ✅ **被拒绝，401** —— 核心安全改进生效 |
+| token 过期 | ✅ `{"code":401,"message":"登录已过期，请重新登录"}`（用 `--minishop.jwt.ttl-days=0` 实测） |
+| 密钥过短 | ✅ 启动期 `IllegalStateException`，不进入运行 |
+| 白名单路径免 token | ✅ `/api/stalls`、`/api/sessions` 均可无 token 访问 |
+| 消费者 token 调摊位接口 | ✅ `{"code":400,"message":"该账号不是老板账号"}`（业务层拦下，鉴权层只管身份真伪） |
+| 全程 ERROR 数 | ✅ 0 |
+
+> 验证实例跑在 8081 / 8082，**未触碰用户在 IDE 里运行的 8080 实例**。验证过程覆盖了库里 boss1 的联调摊位数据（`老王炸串`），已连同原始 `updated_at` 时间戳一并还原。
+
+### 7.10 需前端配合（6 个文件）
+
+> 详见 `MS-1 miniShop-后端改动汇总与待配合事项.md` 第四章。后端不修改前端仓库。
+
+| 文件 | 改动 |
+|------|------|
+| `src/types/auth.ts` | `Session` 加 `token: string` |
+| `src/utils/session.ts` | 持久化 token；注释里「后端完全信任 accountId」的安全警告已过期可删 |
+| `src/services/http.ts` | 统一附带 `Authorization: Bearer <token>`；401 统一跳登录。⚠️ 该文件在 MS-1-01 前端文档中被标注「不改动」，本次必须改 |
+| `src/services/stall.ts` | 路径改 `/api/stalls/mine`，`getMyStall`/`saveMyStall` 去掉 `ownerId` 参数 |
+| `src/pages/owner/OwnerHomePage.tsx` | 不再传 `accountId` |
+| 路由守卫 | 收到 401 时清除本地登录态并跳 `/login` |
+
+## 八、变更记录
 
 | 日期 | 改动内容 |
 |------|----------|
 | 2026-12-02 | 初始版本（设计稿）：MySQL + MyBatis + Flyway 接入方案、框架级错误的 Result 包装、对前端 P0 诉求的回应 |
 | 2026-12-02 | 落地并实测完成：补 `spring-boot-flyway` 依赖（Boot 4 自动配置拆模块）、修正 `characterEncoding` 为 `UTF-8`、`DemoApplicationTests` 改 `@WebMvcTest` 并扩到 4 个用例；第六章替换为真实验证结果（Flyway 迁移成功、接口链路 9 项全绿、前端 P0 四项满足） |
 | 2026-12-03 | **本期的 `user` 表与 User 全链路已删除**（经用户授权）：`V5__drop_legacy_user_table.sql` + 后端 8 个文件。原因是它与 MS-1-01 的 `account` 账号体系零关联、表名与 `user1`/`user2` 账号名撞车，持续造成「账号和用户怎么关联」的误解。`GET /api/users` 现返回 `code=404 请求的接口不存在`。`DemoApplicationTests` 的 4 个用例已迁移到 `SessionController`/`StallController` 并扩到 6 个。本文正文保留当时记录不改写，仅加头部提示 |
+| 2026-12-03 | **新增第七章「鉴权方案：JWT」**（回应前端 P2-2）：jjwt 0.13.0、3 天有效期、`security/` + `config/` 两个新包 4 个文件、白名单之外全拦的拦截策略、401 两种 message、破坏性契约变更（`/api/owners/{ownerId}/stall` → `/api/stalls/mine`，身份改从 `Authorization` 头取）、三个无状态固有限制、与需求文档的差异说明、13 项实测记录、需前端配合的 6 个文件。原第七章变更记录顺延为第八章 |
