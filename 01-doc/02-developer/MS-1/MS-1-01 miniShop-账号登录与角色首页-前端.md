@@ -164,7 +164,9 @@ MS-1-00 产物 `src/services/user.ts`、`src/types/user.ts` **已于 2026-12-03 
 3. `window.location.replace('/login')` 整页跳转（已在 `/login` 则不跳，避免循环）
 4. 抛 `UnauthorizedError`（继承 `ApiError`）中断调用方的后续逻辑
 
-用 `location.replace` 而非 react-router 的 `navigate`：请求层拿不到 router 实例（路由是声明式 `BrowserRouter`）；`replace` 不留历史记录，后退键回不到失效后的页面；整页刷新顺带清掉所有残留组件状态，这正是登录态失效时想要的。
+用 `location.replace` 而非 react-router 的 `navigate`：请求层在组件外，拿不到 router 实例；`replace` 不留历史记录，后退键回不到失效后的页面；整页刷新顺带清掉所有残留组件状态，这正是登录态失效时想要的。
+
+> 📌 2026-12-09 订正：本文原先写的理由是「路由是声明式 `BrowserRouter`」，路由已于 2026-12-09 改为对象写法（`createBrowserRouter`，见架构文档 11.6），router 实例技术上可以导出给请求层用。但第三条理由（整页刷新清掉残留状态）依然成立且是刻意要的效果，所以 `location.replace` 保留不改。
 
 登录页用 `useState(() => readLogoutReason() ?? '')` 作初始值显示提示，再用 effect 清除存储。
 **读取函数刻意设计为纯读、清除分开**：`StrictMode` 会双调用 `useState` 的 initializer，"消费即清除"的读法会让第二次拿不到值；而在 effect 里同步 `setState` 会被 React 19 的 `react-hooks` 规则判为级联渲染错误（实际 lint 报错过）。

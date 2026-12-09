@@ -45,19 +45,23 @@
 | `src/main.tsx` | 入口，`createRoot` 挂载 `#root`，`<StrictMode>` 包裹 `<App />`，引入 `index.css` 与 `styles/theme.css`；**第一行引入 antd-mobile 的 React 19 兼容层** |
 | `src/App.tsx` | 仅挂载 `<AppRouter />` |
 | `src/compat/antdMobileReact19.ts` | antd-mobile v5 + React 19 兼容层（见第十一章），副作用模块 |
-| `src/router/AppRouter.tsx` | 路由表：`/login`、`/owner`、`/stalls`、`*` |
+| `src/router/AppRouter.tsx` | 路由表：`/login`、`/owner`、`/stalls`、`/stallDetails`、`*`。**对象写法 `createBrowserRouter` + `RouterProvider`，见 11.6** |
 | `src/router/RequireRole.tsx` | 角色守卫，未登录或角色不符则 `<Navigate replace>` |
+| `src/router/RequireLogin.tsx` | 登录守卫，任意已登录角色可通过（`/stallDetails` 用，消费者与老板都要能进） |
 | `src/router/GuestOnly.tsx` | 已登录访问 `/login` 时重定向到对应首页 |
 | `src/router/RootRedirect.tsx` | 未知路径按登录态兜底重定向 |
 | `src/pages/login/LoginPage.tsx` + `.css` | 登录页（角色选择 + 账号密码表单） |
-| `src/pages/owner/OwnerHomePage.tsx` + `.css` | 老板主页（摊位信息编辑） |
-| `src/pages/stalls/StallListPage.tsx` + `.css` | 摊位选择页（列表 / 空态 / 错误态） |
+| `src/pages/owner/OwnerHomePage.tsx` + `.css` | 老板主页（摊位信息编辑 + 「管理菜品」入口） |
+| `src/pages/stalls/StallListPage.tsx` + `.css` | 摊位选择页（列表 / 空态 / 错误态，条目点击进详情） |
+| `src/pages/stallDetails/` | 店铺详情页（菜品浏览 + 老板本人可新增分组与菜品），一页两态。目录结构见 5.1 |
 | `src/services/http.ts` | 请求层：`request` / `http`、`ApiError`、`NetworkError`（见第七章） |
 | `src/services/auth.ts` | `login()` |
-| `src/services/stall.ts` | `getMyStall()` / `saveMyStall()` / `getStallList()` |
+| `src/services/stall.ts` | `getMyStall()` / `saveMyStall()` / `getStallList()` / `getStallDetails()` |
+| `src/services/product.ts` | `createCategory()` / `createProduct()` |
 | `src/types/api.ts` | `Result<T>` 类型 + code 语义表 |
 | `src/types/auth.ts` | `Role` / `LoginRequest` / `Session` |
 | `src/types/stall.ts` | `Stall` / `StallSaveRequest` |
+| `src/types/product.ts` | `Product` / `ProductCategory` / `ProductCategorySummary` / `StallDetails` / 两个请求类型。**`price` 是 `string`，见 6.1** |
 | `src/utils/session.ts` | 登录态（含 JWT token）读写清除 + `readToken()` + 登录失效原因的读写 + `homePathOf()`，基于 `localStorage` / `sessionStorage` |
 | `src/styles/theme.css` | B 站蓝/粉主题变量（见第十一章） |
 | `src/vite-env.d.ts` | `vite/client` 引用 + `VITE_API_BASE_URL` 类型声明 |
@@ -146,9 +150,34 @@ src/
 
 > ⚠️ 接口函数目录最终定为 `services/`（本文初版写的 `api/` 作废），与 `ms-developer-fe` 规范一致。
 > `compat/` 放"为绕开第三方库缺陷而存在"的代码，每个文件必须注明问题、方案和**移除条件**，避免长期沉淀为无人敢删的黑魔法。
-> 页面目录内的组件文件名用 PascalCase 与组件同名（如 `pages/login/LoginPage.tsx`），不用 `index.tsx`，便于在编辑器里按文件名定位。
 
-## 六、组件与 hooks 写法约定 【待落地】
+### 5.1 页面与组件的文件组织 [现状 · 2026-12-08 用户定稿]
+
+**`pages/` 下只放路由级页面，子组件下沉到页面目录内的 `components/`。每个页面和每个组件都是一个以其名字命名的文件夹，内含 `index.tsx` + `index.less`，两者视为一体。**
+
+```
+src/pages/stallDetails/
+├── index.tsx                          路由级页面本体
+├── index.less                         页面级样式
+└── components/
+    ├── CategorySection/{index.tsx,index.less}
+    ├── ProductItem/{index.tsx,index.less}
+    ├── CategoryFormPopup/{index.tsx,index.less}
+    └── ProductFormPopup/{index.tsx,index.less}
+```
+
+配套约定：
+
+| 项 | 约定 |
+|----|------|
+| 引用方式 | `import CategorySection from './components/CategorySection'`，解析到文件夹下的 `index.tsx` |
+| 样式归属 | 每个 `index.tsx` 引入**自己目录下**的 `index.less`，组件样式不写在页面级文件里 |
+| 类名前缀 | 每个组件用自己的前缀（如 `category-section-*`），less 用嵌套语法包在根类作用域内，不与别处冲突 |
+| 何时抽到全局 `src/components/` | 跨页面复用才抽，出现重复再抽；只一个页面用就留在该页面的 `components/` 下 |
+
+⚠️ 本文此前（2026-12-02 初版）写的是「页面目录内的组件文件名用 PascalCase 与组件同名，不用 `index.tsx`」，该约定已于 2026-12-08 由用户推翻，以上为现行约定。`login` / `owner` / `stalls` 三页仍是 `XxxPage.tsx` + `XxxPage.css` 的旧形态，**未迁移**，下次改动这些页面时再对齐。
+
+## 六、组件与 hooks 写法约定 [现状]
 
 - 函数组件 + hooks，不写 class 组件
 - props 用 `interface` 定义并显式导出类型，类型导入写 `import type`
@@ -159,8 +188,22 @@ src/
 - 组件内不直接写 fetch，接口调用统一走 `src/services/` 下的函数
 - 列表渲染的 `key` 用业务唯一标识，不用数组下标
 - 异步状态三件套（loading / error / data）显式处理，列表需处理空态
-- 样式当前用普通 CSS 文件；**引入 CSS Module / Tailwind / 组件库前必须先问用户**
-- 金额不用浮点直接运算，以「分」为整数单位计算，或引入 `big.js`（引入前问用户）
+- 样式用 `.less`（Vite 内置支持，`less` 已在 devDependencies）；**引入 CSS Module / Tailwind 前必须先问用户**
+- 金额不用浮点直接运算，以「分」为整数单位计算（需要 `big.js` 这类库要先问用户）
+
+### 6.1 金额字段的类型约定 [现状 · 2026-12-08]
+
+**前提：金额计算一律由后端负责，前端只展示。**
+
+| 项 | 约定 |
+|----|------|
+| 前端类型 | **`string`**，如 `"8.00"`。不用 `number` |
+| 展示 | 原样输出（`¥{price}`），**不做 `toFixed`** —— 那会先把字符串转成浮点 |
+| 提交 | 原样传字符串，不做数值转换 |
+| 后端配合 | `BigDecimal` 字段经 Jackson 统一序列化为字符串（全局 `serializerByType(BigDecimal.class, ToStringSerializer.instance)`），保证固定两位小数 |
+| 校验 | 用正则校验字符串，**不用 `parseFloat` 比较大小**。参考 `ProductFormPopup` 的 `PRICE_PATTERN` + 排零判定 |
+
+为什么不用 `number`：`JSON.parse` 会把 JSON 数字 `8.00` 解析成 JS 的 `8`（双精度浮点不存在尾随零），展示成「¥8」；更重要的是 `string` 类型让「前端不做金额计算」这条规则由编译器保证 —— 写 `p1 + p2` 得到 `"8.0012.00"` 一眼就错，而 `number` 会静默算出 `20.000000000000004`。完整决策依据见 `01-doc/02-developer/MS-1/MS-1-02 miniShop-店铺菜品管理-前端.md` 7.2。
 
 ## 七、请求层封装 [现状]
 
@@ -202,9 +245,11 @@ export interface Result<T> {
 7. **所有请求统一附带 `Authorization: Bearer <token>`**（token 取自 `utils/session.ts`）。白名单路径带了也无害，逐个判断要不要带反而容易漏
 8. **`code === 401` 由请求层统一处理**：清本地登录态 + 把失效原因写入 `sessionStorage` + `location.replace('/login')` + 抛 `UnauthorizedError`。页面不各自处理 401
 
-## 八、`/api` 代理配置 [现状]
+## 八、`/api` 代理配置 [现状 · 2026-12-08 订正]
 
-后端跑在 `localhost:8080`，无统一 context-path，业务路由前缀为 `/api`，且**后端没有 CORS 配置**，开发期必须走代理。
+后端跑在 **`localhost:90`**（`server.port=90`），context-path 为 `/api`，Controller 前缀为 `/minishop`，且**后端没有 CORS 配置**，开发期必须走代理。
+
+> ⚠️ 本文此前写的 target `8080` 与路径示例 `/api/stalls/...` 都已过期。实际前缀是 **`/api/minishop`**（见 `http.ts` 的 `REL_PATH` 常量），完整路径形如 `/api/minishop/stalls`。
 
 `vite.config.ts` 现状：
 
@@ -214,7 +259,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:90',
         changeOrigin: true,
       },
     },
@@ -222,7 +267,7 @@ export default defineConfig({
 })
 ```
 
-约束：前端代码只写相对路径（如 `/api/stalls`），**不得出现 `http://localhost:8080`**。
+约束：前端代码只写相对路径，**不得出现 `http://localhost:90` 这类硬编码地址**。service 层传给 `http` 的 path 不含前缀（如 `'/stalls/mine'`），`REL_PATH` 由 `http.ts` 统一拼。
 
 > `/api/users`、`/api/users/{id}`、`/hello` 均已随后端 User 全链路删除而移除，不要再作为示例引用。
 
@@ -236,17 +281,17 @@ export default defineConfig({
 |------|------|-------------|
 | 请求层 | ✅ `src/services/http.ts`，原生 fetch + `Result` 解包 | 是否改用 axios（替换面仅 `http.ts`） |
 | `/api` 代理 | ✅ `vite.config.ts` → `localhost:8080` | — |
-| API 类型定义 | ✅ `src/types/api.ts`（含 code 语义表）、`src/types/auth.ts`、`src/types/stall.ts` | — |
+| API 类型定义 | ✅ `src/types/api.ts`（含 code 语义表）、`auth.ts`、`stall.ts`、`product.ts` | — |
 | 环境变量 | ✅ `VITE_API_BASE_URL`（类型已声明，暂无 `.env` 文件） | 生产接口地址策略 |
 | UI 组件库 | ✅ antd-mobile 5.43.0 + React 19 兼容层（第十一章） | 主色与是否保留暗色模式 |
-| 路由库 | ✅ react-router 7.18.7 已安装 | 路由结构与页面清单（`src/router/` 未建） |
+| 路由库 | ✅ react-router 7.18.7，`src/router/` 已建（路由表 + 3 个守卫 + 1 个兜底重定向） | — |
 | 移动端样式基座 | ❌ 仍是桌面脚手架（`#root` 固定 1126px） | 主色定稿后重写，见 11.5 |
-| 状态管理 | ❌ 仅组件内 `useState` | 是否需要全局状态方案 |
+| 状态管理 | ❌ 仅组件内 `useState`（四个页面都够用） | 是否需要全局状态方案 |
 | 路径别名 | ❌ `paths` 未配置 | 是否加 `@/` |
 | 鉴权 | ✅ JWT，请求层统一带 token 并处理 401（见第十二章） | — |
 | 全局错误提示 | ❌ 由调用方 catch（401 已统一处理） | 是否用 antd-mobile `Toast` 统一封装 |
-| 测试框架 | ❌ 无 Vitest / Testing Library | — |
-| 自定义样式方案 | ❌ 未使用 | CSS Modules（Vite 内置）还是 Tailwind |
+| 测试框架 | ❌ 无 Vitest / Testing Library（目前靠 Playwright 手测） | — |
+| 自定义样式方案 | ✅ **`.less`**（Vite 内置支持，`less@^4.9.1` 已装）。按组件分域，见 5.1 | — |
 
 ## 十、依赖引入的硬性规则
 
@@ -260,8 +305,8 @@ export default defineConfig({
 | 请求库 | ✅ 已定：原生 `fetch`（MS-1-00 落地，零新依赖） |
 | UI 组件库 | ✅ 已定：**antd-mobile 5.43.0**（移动端 H5，含必需的 React 19 兼容层） |
 | 路由库 | ✅ 已定：**react-router 7.18.7**（受 Node 20 限制，8.x 需 Node ≥22.22） |
-| 状态管理 | ❌ 未定 |
-| 样式方案 | ❌ 未定：CSS Modules（Vite 内置，零依赖）还是 Tailwind |
+| 状态管理 | ❌ 未定（当前仅组件内 `useState`，四个页面都够用） |
+| 样式方案 | ✅ 已定：**`.less`**（Vite 内置支持，`less` 已在 devDependencies，零新增依赖）。按组件分域，见 5.1 |
 | 路径别名 `@/` | ❌ 未定 |
 
 UI 库选型时的候选对比（实测自 npm registry，2026-12-02）：
@@ -296,7 +341,16 @@ UI 库选型时的候选对比（实测自 npm registry，2026-12-02）：
 1. `main.tsx` **第一行**引入该兼容层，必须在任何命令式调用之前
 2. 不要删除该文件，否则 Toast / Dialog 静默失效，**不报错、不崩溃**，极难排查
 3. `unstableSetRender` 被官方标为 `@deprecated`，下个大版本会移除。**移除条件**：antd-mobile 发布原生支持 React 19 的版本后删掉本文件并回归实测
-4. 新用到其它命令式组件（`ActionSheet`、`Popup`、`ImageViewer` 等）时，必须实际点开验证一次，不要假定兼容层覆盖所有场景
+4. 新用到其它命令式组件（`ActionSheet`、`ImageViewer` 等）时，必须实际点开验证一次，不要假定兼容层覆盖所有场景
+
+**已实测结清的组件**：
+
+| 组件 | 用法 | 结论 | 实测于 |
+|------|------|------|--------|
+| `Toast` | 命令式 `Toast.show` | ✅ 兼容层生效，正常渲染 | MS-1-01 |
+| `Popup` | **声明式**（`visible` + children） | ✅ 正常渲染。声明式不走 `renderToBody`，不受该缺陷影响 | MS-1-02 |
+
+`Dialog` / `Modal` / `ActionSheet` 的命令式用法仍未实测。
 
 **验证方式**（改动兼容层或升级 antd-mobile 后必跑）：起 dev server，用 playwright 点击触发 Toast 和 Dialog，确认 DOM 中出现内容且 console 零 error。仅跑 `tsc` 和 `lint` **发现不了**这个问题。
 
@@ -325,6 +379,40 @@ antd-mobile 的 `module` 指向 `es/index.js` 且 `sideEffects` 配置完整，*
 - 路由用 `react-router` 7，**从 `react-router` 导入，不是 `react-router-dom`**（v7 起单包）
 - 移动端适配：px 直出 + flex / 响应式，不引入 vw 等比缩放插件
 - 刘海屏安全区用 antd-mobile 的 `<SafeArea position="top" | "bottom" />` 组件，不手写 `env(safe-area-inset-*)`
+
+### 11.6 路由写法：对象写法（data mode）[现状 · 2026-12-09]
+
+**路由表用 `createBrowserRouter` + `<RouterProvider>` 的对象写法，不用 `<BrowserRouter>` + `<Routes>` 的标签写法。**
+
+react-router 7 的这两种写法对应官方两种 mode，能力不同：
+
+| 能力 | 标签写法（declarative） | 对象写法（data） |
+|------|------------------------|-----------------|
+| 路由匹配 / `useNavigate` / `Navigate` / `useSearchParams` | ✅ | ✅ |
+| `loader` / `action` | ❌ 不生效 | ✅ |
+| `errorElement` 路由级错误边界 | ❌ | ✅ |
+| `lazy` 按路由分包 | ❌ | ✅ |
+| 组件外获取 router 实例 | ❌ | ✅ |
+
+选对象写法的理由是不把 data 能力挡在门外。**但它有实测代价**：仅切换写法（不使用任何 data API）就让主 bundle 从 423.48 kB 增到 476.60 kB，**+53.12 kB（gzip +16.32 kB，约 +12%）**，因为 data router 的 loader/action/fetcher/revalidation/路由级错误边界机制会整套打进产物。
+
+| 项 | 当前状态 |
+|----|---------|
+| `loader` / `action` | **未使用**。数据加载仍在各页面自己的 `useEffect` + `AbortController` 里 |
+| `errorElement` | **未使用**。错误态由各页面自己的 `ErrorBlock` 分支处理 |
+| `lazy` | **未使用**。全部路由打进单一 chunk |
+| 守卫 | 仍是渲染期返回 `<Navigate replace>` 的包裹组件（`RequireRole` / `RequireLogin` / `GuestOnly`），**不是** loader 里 `redirect()` |
+
+⚠️ **这 53 kB 目前是净成本**。要把它赚回来，得真正用上 data 能力，优先级从高到低：
+
+1. `lazy` 按路由分包 —— 直接压首屏体积，能抵掉这次增长还有余
+2. `loader` 收敛数据加载 —— `OwnerHomePage` / `StallListPage` / `stallDetails` 三个页面各写了一遍几乎相同的 `useEffect` + `AbortController` + `status/data/error/reloadKey` 样板
+3. 守卫改用 loader 里 `redirect()` —— 消掉「先渲染守卫再跳转」那一帧
+4. `errorElement` 统一错误态
+
+若长期不用这些，应该回退到标签写法把 53 kB 省下来。
+
+`router` 实例刻意不从 `AppRouter.tsx` 导出：组件文件导出非组件会触发 `react-refresh/only-export-components`。将来请求层要在组件外调用 `router.navigate()` 时，把实例挪到单独的 `router.tsx`，`AppRouter.tsx` 只留 `RouterProvider`。
 
 ### 11.5 【待落地】移动端样式基座
 
@@ -370,3 +458,6 @@ antd-mobile 的 `module` 指向 `es/index.js` 且 `sideEffects` 配置完整，*
 | 2026-12-03 | MS-1-01 落地后回填：第二章文件清单、第五章目录结构改为现状（pages/router/utils/styles 已建）；第八章示例路径不再用已删除的 `/api/users`；第九章能力表更新类型定义文件 |
 | 2026-12-02 | 移动端 UI 基建：确认形态为移动端 H5、包管理器 yarn 1；装入 antd-mobile 5.43.0 + react-router 7.18.7；新增第十一章（含 React 19 兼容层实测结论、主题变量、按需加载、写法约束、待重写的样式基座）；补 Node 20.20.2 的环境约束 |
 | 2026-12-02 | 第六章补齐 skill `ms-coding-standards` 中的约定：React 19 不用 `forwardRef`、禁止 `any`、样式方案需确认、金额不用浮点；第十章改为选型状态表（请求库已定为原生 fetch，路由库仍未定） |
+| 2026-12-08 | MS-1-02 落地后回填：**新增 5.1「页面与组件的文件组织」**（用户定稿的「组件名文件夹 + `index.tsx` + `index.less`」成对结构，推翻初版的 PascalCase 文件名约定）；**新增 6.1「金额字段的类型约定」**（`price` 用 `string`，前端零加工，后端 Jackson 全局序列化为字符串）；第六章由【待落地】改为[现状]；第二章文件清单补 `RequireLogin.tsx` / `product.ts` ×2 / `stallDetails` 页面；样式方案定为 `.less` 并更新第九、十章；11.1 补「已实测结清的组件」表（`Popup` 声明式用法在 React 19 下确认可用）|
+| 2026-12-08 | 订正第八章两处过期描述：代理 target 实际是 `http://localhost:90`（原写 8080）；接口前缀实际是 `/api/minishop`（原示例写 `/api/stalls`，是加 `/minishop` 之前的旧值）|
+| 2026-12-09 | **路由改为对象写法**（`createBrowserRouter` + `RouterProvider`，官方 data mode），取代 `<BrowserRouter>` + `<Routes>`。只换写法，行为等价，`loader` / `errorElement` / `lazy` 均未使用。新增 11.6 记录两种写法的能力差异、**实测体积代价 +53.12 kB（gzip +16.32 kB）** 及把成本赚回来的优先级清单；第二章 `AppRouter.tsx` 一行同步更新 |
